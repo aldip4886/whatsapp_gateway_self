@@ -1,0 +1,79 @@
+import type { Server } from "node:http";
+import type { ConnectionOptions } from "bullmq";
+import { createDatabaseClient } from "../adapters/database/prisma-client.js";
+import { PrismaApiKeyStore } from "../platform/auth/api-key-repository.js";
+import { ApiKeyAuthenticator } from "../platform/auth/api-key.js";
+import { InMemoryRateLimiter } from "../platform/rate-limit.js";
+import { PrismaCampaignRepository } from "../adapters/database/campaign-repository.js";
+import { PrismaRecipientSnapshotRepository } from "../adapters/database/recipient-snapshot-repository.js";
+import { PrismaConsentPolicy } from "../adapters/database/consent-policy.js";
+import { PrismaAuditWriter } from "../adapters/database/audit-writer.js";
+import { BullMqDispatchQueue } from "../adapters/queue/bullmq-dispatch-queue.js";
+import { PrismaContactRepository } from "../adapters/database/contact-repository.js";
+import { CampaignService } from "../modules/campaigns/application/campaign-service.js";
+import { ContactService } from "../modules/contacts/application/contact-service.js";
+import { createApiServer } from "./server.js";
+import { HealthChecks } from "../platform/health.js";
+import { PrismaWebhookEventStore } from "../adapters/database/webhook-event-store.js";
+import { BullMqWebhookQueue } from "../adapters/queue/bullmq-webhook-queue.js";
+import { WebhookIntake } from "../modules/webhooks/application/webhook-intake.js";
+import { WhatsAppWebhookHttpHandler } from "../modules/webhooks/application/http-webhook.js";
+
+export type Application = { server: Server; close(): Promise<void> };
+
+export function redisConnection(redisUrl: string): ConnectionOptions {
+  const url = new URL(redisUrl);
+  return {
+    host: url.hostname,
+    port: Number(url.port || 6379),
+    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
+    ...(url.protocol === "rediss:" ? { tls: {} } : {}),
+  };
+}
+
+export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string }): Application {
+  if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
+  const database = createDatabaseClient();
+  const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
+  const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
+  const consent = new PrismaConsentPolicy(database);
+  const audit = new PrismaAuditWriter(database);
+  const campaignService = new CampaignService({
+    preflight: {
+      campaigns: new PrismaCampaignRepository(database),
+      recipients: new PrismaRecipientSnapshotRepository(database),
+      consent,
+    },
+    dispatch: {
+      eligibility: { isSuppressed: async (input) => (await consent.check(input)).eligible === false },
+      queue: { enqueue: async (job) => { await queue.enqueue(job); } },
+      audit: { record: async (event) => audit.record({ organizationId: event.organizationId, type: event.type, payload: event }) },
+    },
+  });
+  const contactService = new ContactService(new PrismaContactRepository(database));
+  const webhookHandler = new WhatsAppWebhookHttpHandler(
+    new WebhookIntake({ events: new PrismaWebhookEventStore(database), queue: webhookQueue }),
+    { verifyToken: options.webhookVerifyToken, appSecret: options.webhookAppSecret },
+  );
+  const server = createApiServer({
+    authenticator: new ApiKeyAuthenticator(new PrismaApiKeyStore(database)),
+    campaigns: campaignService,
+    contacts: contactService,
+    rateLimiter: new InMemoryRateLimiter(100, 60_000),
+    webhook: webhookHandler,
+    health: new HealthChecks([
+      { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
+      { name: "redis", check: async () => { await queue.ping(); } },
+    ]),
+  });
+  return {
+    server,
+    async close() {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      await queue.close();
+      await webhookQueue.close();
+      await database.$disconnect();
+    },
+  };
+}

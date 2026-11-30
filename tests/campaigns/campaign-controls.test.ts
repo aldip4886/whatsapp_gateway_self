@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { CampaignControls } from "../../src/modules/campaigns/application/campaign-controls.js";
+import { HealthChecks } from "../../src/platform/health.js";
+
+describe("CampaignControls", () => {
+  it("transitions a campaign and records an audit event", async () => {
+    const events: unknown[] = [];
+    let state: "DRAFT" | "SCHEDULED" = "DRAFT";
+    const controls = new CampaignControls(
+      { get: async () => ({ id: "campaign-1", organizationId: "org-1", state }), transition: async (_id, _from, to) => { state = to as typeof state; } },
+      { record: async (event) => { events.push(event); } },
+    );
+
+    await controls.transition("campaign-1", "SCHEDULED");
+    expect(state).toBe("SCHEDULED");
+    expect(events).toHaveLength(1);
+  });
+
+  it("rejects invalid transitions", async () => {
+    const controls = new CampaignControls(
+      { get: async () => ({ id: "campaign-1", organizationId: "org-1", state: "DRAFT" as const }), transition: async () => {} },
+      { record: async () => {} },
+    );
+
+    await expect(controls.transition("campaign-1", "COMPLETED")).rejects.toMatchObject({ code: "INVALID_CAMPAIGN_TRANSITION" });
+  });
+});
+
+describe("HealthChecks", () => {
+  it("reports dependency failures without exposing error details", async () => {
+    await expect(new HealthChecks([
+      { name: "database", check: async () => {} },
+      { name: "redis", check: async () => { throw new Error("secret connection details"); } },
+    ]).readiness()).resolves.toEqual({ ready: false, checks: { database: "ok", redis: "failed" } });
+  });
+});

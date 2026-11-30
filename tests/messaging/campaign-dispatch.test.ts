@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { CampaignDispatch, type CampaignDispatchDependencies } from "../../src/modules/messaging/application/campaign-dispatch.js";
+import type { DispatchCommand, DispatchJob } from "../../src/modules/messaging/domain/types.js";
+
+function createHarness(overrides: Partial<CampaignDispatchDependencies> = {}) {
+  const jobs: DispatchJob[] = [];
+  const auditEvents: string[] = [];
+  const suppressed = new Set<string>();
+
+  const dependencies: CampaignDispatchDependencies = {
+    eligibility: {
+      isSuppressed: async ({ recipientId }) => suppressed.has(recipientId),
+    },
+    queue: {
+      enqueue: async (job) => {
+        jobs.push(job);
+      },
+    },
+    audit: {
+      record: async (event) => {
+        auditEvents.push(event.type);
+      },
+    },
+    ...overrides,
+  };
+
+  return { dispatch: new CampaignDispatch(dependencies), jobs, auditEvents, suppressed };
+}
+
+const command: DispatchCommand = {
+  campaignId: "campaign-1",
+  organizationId: "org-1",
+  senderId: "sender-1",
+  approvalThreshold: 1_000,
+  approved: true,
+  message: { kind: "template", templateId: "welcome", variables: { name: "Ari" } },
+  recipients: [
+    { recipientSnapshotId: "campaign-recipient-1", recipientId: "contact-1", phoneE164: "+628120000001" },
+    { recipientSnapshotId: "campaign-recipient-2", recipientId: "contact-2", phoneE164: "+628120000002" },
+  ],
+};
+
+describe("CampaignDispatch", () => {
+  it("queues one idempotent job per eligible recipient and records the dispatch", async () => {
+    const harness = createHarness();
+
+    const result = await harness.dispatch.dispatch(command);
+
+    expect(result).toEqual({ campaignId: "campaign-1", queued: 2, suppressed: 0 });
+    expect(harness.jobs).toHaveLength(2);
+    expect(harness.jobs[0]).toMatchObject({ recipientId: "contact-1", recipientSnapshotId: "campaign-recipient-1", idempotencyKey: "campaign-1:campaign-recipient-1" });
+    expect(harness.jobs[1]).toMatchObject({ recipientId: "contact-2", recipientSnapshotId: "campaign-recipient-2", idempotencyKey: "campaign-1:campaign-recipient-2" });
+    expect(harness.auditEvents).toEqual(["campaign.dispatch.queued"]);
+  });
+
+  it("rechecks suppression immediately before queueing", async () => {
+    const harness = createHarness();
+    harness.suppressed.add("contact-2");
+
+    const result = await harness.dispatch.dispatch(command);
+
+    expect(result).toEqual({ campaignId: "campaign-1", queued: 1, suppressed: 1 });
+    expect(harness.jobs.map((job) => job.recipientId)).toEqual(["contact-1"]);
+  });
+
+  it("requires approval above the configured threshold", async () => {
+    const harness = createHarness();
+
+    await expect(
+      harness.dispatch.dispatch({ ...command, approvalThreshold: 1, approved: false }),
+    ).rejects.toMatchObject({ code: "CAMPAIGN_APPROVAL_REQUIRED" });
+    expect(harness.jobs).toHaveLength(0);
+  });
+
+  it("keeps the same idempotency keys when a dispatch is retried", async () => {
+    const harness = createHarness();
+
+    await harness.dispatch.dispatch(command);
+    await harness.dispatch.dispatch(command);
+
+    expect(harness.jobs.map((job) => job.idempotencyKey)).toEqual([
+      "campaign-1:campaign-recipient-1",
+      "campaign-1:campaign-recipient-2",
+      "campaign-1:campaign-recipient-1",
+      "campaign-1:campaign-recipient-2",
+    ]);
+  });
+
+  it("rejects duplicate recipient snapshots before queueing", async () => {
+    const harness = createHarness();
+
+    await expect(
+      harness.dispatch.dispatch({
+        ...command,
+        recipients: [command.recipients[0]!, command.recipients[0]!],
+      }),
+    ).rejects.toMatchObject({ code: "DUPLICATE_RECIPIENT_SNAPSHOT" });
+    expect(harness.jobs).toHaveLength(0);
+  });
+});

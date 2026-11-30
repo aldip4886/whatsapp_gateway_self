@@ -31,9 +31,19 @@ Start with a **modular monolith + background workers**, not microservices. Use R
 ## Documentation
 
 - [PRD v1.0](docs/PRD-v1.0.md)
+- [Codebase architecture](docs/ARCHITECTURE.md)
+- [Reliable Core Messaging spec](docs/specs/reliable-core-messaging.md)
 - [Version history](docs/VERSIONING.md)
 - [Visual reference overview](docs/REFERENCE-VISUALS.md)
 - [Architecture reference diagrams](docs/images/README.md)
+
+## Local configuration
+
+Copy `.env.example` to `.env.local` and provide local PostgreSQL, Redis, and
+WhatsApp webhook verification values. Secrets must stay outside version control.
+
+Start local infrastructure with `docker compose up -d postgres redis`, then run
+`npm run db:generate` and `npm run db:migrate` after setting `DATABASE_URL`.
 
 ## Planned delivery
 

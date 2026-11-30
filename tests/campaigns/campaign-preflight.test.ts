@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { CampaignPreflight, type CampaignPreflightDependencies } from "../../src/modules/campaigns/application/campaign-preflight.js";
+import type { CampaignForDispatch, CampaignRecipientSnapshot } from "../../src/modules/campaigns/domain/types.js";
+
+const campaign: CampaignForDispatch = {
+  id: "campaign-1",
+  organizationId: "org-1",
+  senderId: "sender-1",
+  state: "DRAFT",
+  approved: true,
+  approvalThreshold: 1_000,
+  message: { kind: "text", body: "Hello" },
+};
+
+const recipients: CampaignRecipientSnapshot[] = [
+  { recipientSnapshotId: "snapshot-1", recipientId: "contact-1", phoneE164: "+628120000001" },
+];
+
+function createHarness(overrides: Partial<CampaignPreflightDependencies> = {}) {
+  const dependencies: CampaignPreflightDependencies = {
+    campaigns: { getForDispatch: async () => campaign },
+    recipients: { list: async () => recipients },
+    consent: { check: async () => ({ eligible: true }) },
+    ...overrides,
+  };
+  return new CampaignPreflight(dependencies);
+}
+
+describe("CampaignPreflight", () => {
+  it("returns a validated dispatch command", async () => {
+    await expect(createHarness().validate("campaign-1")).resolves.toMatchObject({
+      campaignId: "campaign-1",
+      recipients,
+    });
+  });
+
+  it("rejects campaigns that are not in a dispatchable state", async () => {
+    const preflight = createHarness({
+      campaigns: { getForDispatch: async () => ({ ...campaign, state: "RUNNING" }) },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({
+      code: "CAMPAIGN_NOT_DISPATCHABLE",
+    });
+  });
+
+  it("rejects an ineligible recipient before dispatch", async () => {
+    const preflight = createHarness({
+      consent: { check: async () => ({ eligible: false, reason: "SUPPRESSED" }) },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({
+      code: "CAMPAIGN_RECIPIENT_SUPPRESSED",
+    });
+  });
+
+  it("requires approval for campaigns above the threshold", async () => {
+    const preflight = createHarness({
+      campaigns: {
+        getForDispatch: async () => ({ ...campaign, approved: false, approvalThreshold: 0 }),
+      },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({
+      code: "CAMPAIGN_APPROVAL_REQUIRED",
+    });
+  });
+});

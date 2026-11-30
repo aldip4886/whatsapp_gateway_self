@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CampaignState {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  RUNNING
+  PAUSED
+  CANCELLED
+  COMPLETED
+  FAILED
+}
+
+enum ConsentStatus {
+  OPTED_IN
+  OPTED_OUT
+}
+
+model Campaign {
+  id               String         @id @default(uuid()) @db.Uuid
+  organizationId   String         @db.Uuid
+  senderId         String         @db.Uuid
+  state            CampaignState  @default(DRAFT)
+  approved         Boolean        @default(false)
+  approvalThreshold Int           @default(1000)
+  message          Json
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  recipients       CampaignRecipient[]
+
+  @@index([organizationId, state])
+}
+
+model CampaignRecipient {
+  id                 String   @id @default(uuid()) @db.Uuid
+  campaignId         String   @db.Uuid
+  recipientId        String   @db.Uuid
+  phoneE164          String
+  createdAt          DateTime @default(now())
+  campaign           Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, id])
+  @@index([campaignId])
+}
+
+model Contact {
+  id          String   @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  phoneE164   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  consents    Consent[]
+
+  @@unique([organizationId, phoneE164])
+}
+
+model Consent {
+  id           String        @id @default(uuid()) @db.Uuid
+  contactId    String        @db.Uuid
+  organizationId String       @db.Uuid
+  senderId     String        @db.Uuid
+  status       ConsentStatus
+  source       String
+  scope        String
+  recordedAt   DateTime      @default(now())
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, organizationId, senderId, recordedAt])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  type           String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+model WebhookEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  provider       String
+  providerEventId String  @unique
+  payload        Json
+  receivedAt     DateTime @default(now())
+  processedAt    DateTime?
+
+  @@index([provider, receivedAt])
+}
+
+model ApiKey {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String   @db.Uuid
+  hash           String   @unique
+  roles          Json
+  createdAt      DateTime @default(now())
+  revokedAt      DateTime?
+
+  @@index([organizationId, revokedAt])
+}
