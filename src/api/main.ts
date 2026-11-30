@@ -7,6 +7,8 @@ const application = createApplication({
   redisUrl: config.redisUrl,
   webhookVerifyToken: config.whatsappWebhookVerifyToken,
   webhookAppSecret: config.whatsappAppSecret,
+  campaignApprovalThreshold: config.campaignApprovalThreshold,
+  activeSenderId: config.whatsappSenderId,
 });
 const port = Number(process.env.PORT ?? 3000);
 

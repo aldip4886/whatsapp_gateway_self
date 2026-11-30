@@ -4,34 +4,45 @@ import type { WhatsAppProvider } from "../modules/whatsapp/domain/provider.js";
 
 export type MessageOutcome = {
   idempotencyKey: string;
-  status: "SENT" | "FAILED";
+  status: "SENDING" | "UNKNOWN" | "RETRYABLE" | "CANCELLED" | "SENT" | "DELIVERED" | "READ" | "FAILED";
   providerMessageId?: string;
   failureClass?: ReturnType<typeof classifyProviderError>;
   errorReason?: string;
 };
 
 export interface MessageOutcomeStore {
-  record(outcome: MessageOutcome): Promise<void>;
+  record(outcome: MessageOutcome, job: DispatchJob): Promise<void>;
 }
 
 export function createWhatsAppSendProcessor(provider: WhatsAppProvider, outcomes: MessageOutcomeStore) {
   return async (job: DispatchJob): Promise<void> => {
+    let result: Awaited<ReturnType<WhatsAppProvider["send"]>>;
     try {
-      const result = await provider.send({
+      result = await provider.send({
         senderPhoneId: job.senderId,
         recipientPhoneE164: job.phoneE164,
         message: job.message,
+        callbackData: job.idempotencyKey,
       });
-      await outcomes.record({ idempotencyKey: job.idempotencyKey, status: "SENT", providerMessageId: result.providerMessageId });
     } catch (error) {
       const failureClass = classifyProviderError(error);
-      if (failureClass === "TRANSIENT" || failureClass === "PROVIDER_LIMIT") throw error;
+      if (failureClass === "PROVIDER_LIMIT") {
+        await outcomes.record({ idempotencyKey: job.idempotencyKey, status: "RETRYABLE", failureClass, errorReason: error instanceof Error ? error.message : "Provider rate limit." }, job);
+        throw error;
+      }
+      if (failureClass === "TRANSIENT") {
+        await outcomes.record({ idempotencyKey: job.idempotencyKey, status: "UNKNOWN", failureClass, errorReason: error instanceof Error ? error.message : "Provider result is unknown." }, job);
+        throw error;
+      }
       await outcomes.record({
         idempotencyKey: job.idempotencyKey,
         status: "FAILED",
         failureClass,
         errorReason: error instanceof Error ? error.message : "Provider send failed.",
-      });
+      }, job);
+      return;
     }
+
+    await outcomes.record({ idempotencyKey: job.idempotencyKey, status: "SENT", providerMessageId: result.providerMessageId }, job);
   };
 }

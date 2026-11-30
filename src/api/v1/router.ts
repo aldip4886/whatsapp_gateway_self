@@ -51,6 +51,35 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(result, 202);
     }
 
+    const controlMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/(pause|resume|cancel)$/);
+    if (request.method === "POST" && controlMatch) {
+      const targetState = controlMatch[2] === "pause"
+        ? "PAUSED"
+        : controlMatch[2] === "resume"
+          ? "RUNNING"
+          : "CANCELLED";
+      await dependencies.campaigns.transitionCampaign(context, controlMatch[1]!, targetState);
+      return json({ campaignId: controlMatch[1], state: targetState }, 200);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/campaigns") {
+      const body = await parseJson(request);
+      if (typeof body.name !== "string" || typeof body.senderId !== "string" || !Array.isArray(body.contactIds)) {
+        return json({ error: "name, senderId, and contactIds are required" }, 400);
+      }
+      if (!body.contactIds.every((id) => typeof id === "string")) return json({ error: "contactIds must be strings" }, 400);
+      if (!body.message || typeof body.message !== "object" || Array.isArray(body.message)) return json({ error: "message is required" }, 400);
+      const message = body.message as Record<string, unknown>;
+      if (message.kind !== "text" || typeof message.body !== "string") return json({ error: "Only text messages are currently supported for draft campaigns" }, 400);
+      const draft = await dependencies.campaigns.createDraft(context, {
+        name: body.name,
+        senderId: body.senderId,
+        contactIds: body.contactIds as string[],
+        message: { kind: "text", body: message.body },
+      });
+      return json(draft, 201);
+    }
+
     if (request.method === "POST" && url.pathname === "/api/v1/contacts") {
       const body = await parseJson(request);
       if (typeof body.phone !== "string") return json({ error: "phone is required" }, 400);

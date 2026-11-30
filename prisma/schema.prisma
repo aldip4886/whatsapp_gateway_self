@@ -23,13 +23,26 @@ enum ConsentStatus {
   OPTED_OUT
 }
 
+enum MessageSendStatus {
+  SENDING
+  UNKNOWN
+  RETRYABLE
+  CANCELLED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
 model Campaign {
   id               String         @id @default(uuid()) @db.Uuid
+  name             String         @default("Untitled campaign")
   organizationId   String         @db.Uuid
   senderId         String         @db.Uuid
   state            CampaignState  @default(DRAFT)
   approved         Boolean        @default(false)
   approvalThreshold Int           @default(1000)
+  queuedRecipientCount Int         @default(0)
   message          Json
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
@@ -106,4 +119,23 @@ model ApiKey {
   revokedAt      DateTime?
 
   @@index([organizationId, revokedAt])
+}
+
+model MessageSendOutcome {
+  id                 String           @id @default(uuid()) @db.Uuid
+  idempotencyKey     String           @unique
+  campaignId         String           @db.Uuid
+  organizationId     String           @db.Uuid
+  recipientSnapshotId String          @db.Uuid
+  recipientId        String           @db.Uuid
+  status             MessageSendStatus
+  providerMessageId  String?
+  providerStatusAt   DateTime?
+  failureClass       String?
+  errorReason        String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([campaignId, status])
+  @@index([organizationId, createdAt])
 }

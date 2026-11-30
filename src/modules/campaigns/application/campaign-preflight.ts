@@ -35,7 +35,7 @@ export class CampaignPreflight {
       throw new CampaignPreflightError("CAMPAIGN_NOT_FOUND", "Campaign was not found.");
     }
 
-    if (campaign.state !== "DRAFT" && campaign.state !== "SCHEDULED") {
+    if (campaign.state !== "DRAFT" && campaign.state !== "SCHEDULED" && campaign.state !== "QUEUED") {
       throw new CampaignPreflightError(
         "CAMPAIGN_NOT_DISPATCHABLE",
         `Campaign cannot be dispatched from state ${campaign.state}.`,

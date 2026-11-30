@@ -5,6 +5,10 @@ export type AppConfig = {
   whatsappApiVersion: string;
   whatsappWebhookVerifyToken: string;
   whatsappAppSecret: string;
+  whatsappAccessToken?: string;
+  whatsappSenderId?: string;
+  whatsappPhoneNumberId?: string;
+  campaignApprovalThreshold: number;
 };
 
 export class ConfigError extends Error {
@@ -27,13 +31,21 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (nodeEnv !== "development" && nodeEnv !== "test" && nodeEnv !== "production") {
     throw new ConfigError("NODE_ENV must be development, test, or production");
   }
+  const campaignApprovalThreshold = env.CAMPAIGN_APPROVAL_THRESHOLD === undefined ? 1_000 : Number(env.CAMPAIGN_APPROVAL_THRESHOLD);
+  if (!Number.isSafeInteger(campaignApprovalThreshold) || campaignApprovalThreshold < 1) {
+    throw new ConfigError("CAMPAIGN_APPROVAL_THRESHOLD must be a positive integer");
+  }
 
   return {
     nodeEnv,
+    campaignApprovalThreshold,
     databaseUrl: required(env, "DATABASE_URL"),
     redisUrl: required(env, "REDIS_URL"),
     whatsappApiVersion: required(env, "WHATSAPP_API_VERSION"),
     whatsappWebhookVerifyToken: required(env, "WHATSAPP_WEBHOOK_VERIFY_TOKEN"),
     whatsappAppSecret: required(env, "WHATSAPP_APP_SECRET"),
+    ...(env.WHATSAPP_ACCESS_TOKEN?.trim() ? { whatsappAccessToken: env.WHATSAPP_ACCESS_TOKEN.trim() } : {}),
+    ...(env.WHATSAPP_SENDER_ID?.trim() ? { whatsappSenderId: env.WHATSAPP_SENDER_ID.trim() } : {}),
+    ...(env.WHATSAPP_PHONE_NUMBER_ID?.trim() ? { whatsappPhoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID.trim() } : {}),
   };
 }

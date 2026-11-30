@@ -18,6 +18,8 @@ import { PrismaWebhookEventStore } from "../adapters/database/webhook-event-stor
 import { BullMqWebhookQueue } from "../adapters/queue/bullmq-webhook-queue.js";
 import { WebhookIntake } from "../modules/webhooks/application/webhook-intake.js";
 import { WhatsAppWebhookHttpHandler } from "../modules/webhooks/application/http-webhook.js";
+import { PrismaCampaignStateStore } from "../adapters/database/campaign-state-store.js";
+import { PrismaCampaignDraftRepository } from "../adapters/database/campaign-draft-repository.js";
 
 export type Application = { server: Server; close(): Promise<void> };
 
@@ -32,7 +34,7 @@ export function redisConnection(redisUrl: string): ConnectionOptions {
   };
 }
 
-export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string }): Application {
+export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string }): Application {
   if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
   const database = createDatabaseClient();
   const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
@@ -49,6 +51,13 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
       eligibility: { isSuppressed: async (input) => (await consent.check(input)).eligible === false },
       queue: { enqueue: async (job) => { await queue.enqueue(job); } },
       audit: { record: async (event) => audit.record({ organizationId: event.organizationId, type: event.type, payload: event }) },
+    },
+    controls: { store: new PrismaCampaignStateStore(database), audit },
+    authoring: {
+      repository: new PrismaCampaignDraftRepository(database),
+      audit,
+      approvalThreshold: options.campaignApprovalThreshold,
+      activeSenderId: options.activeSenderId,
     },
   });
   const contactService = new ContactService(new PrismaContactRepository(database));

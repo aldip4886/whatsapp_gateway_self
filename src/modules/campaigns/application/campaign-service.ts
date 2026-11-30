@@ -2,19 +2,34 @@ import { requirePermission, type AuthorizationContext } from "../../../platform/
 import { CampaignDispatch, type CampaignDispatchDependencies } from "../../messaging/application/campaign-dispatch.js";
 import type { DispatchResult } from "../../messaging/domain/types.js";
 import { CampaignPreflight, type CampaignPreflightDependencies } from "./campaign-preflight.js";
+import { CampaignControls, type CampaignStateStore } from "./campaign-controls.js";
+import type { AuditWriter } from "../../../platform/audit.js";
+import type { CampaignState } from "../domain/types.js";
+import { CampaignAuthoringService, type CampaignDraftInput, type CampaignDraftRepository } from "./campaign-authoring.js";
 
 export type CampaignServiceDependencies = {
   preflight: CampaignPreflightDependencies;
   dispatch: CampaignDispatchDependencies;
+  controls?: { store: CampaignStateStore; audit: AuditWriter };
+  authoring?: { repository: CampaignDraftRepository; audit: AuditWriter; approvalThreshold?: number; activeSenderId?: string };
 };
 
 export class CampaignService {
   private readonly preflight: CampaignPreflight;
   private readonly dispatch: CampaignDispatch;
+  private readonly controls?: CampaignControls;
+  private readonly authoring?: CampaignAuthoringService;
 
   constructor(dependencies: CampaignServiceDependencies) {
     this.preflight = new CampaignPreflight(dependencies.preflight);
     this.dispatch = new CampaignDispatch(dependencies.dispatch);
+    if (dependencies.controls) this.controls = new CampaignControls(dependencies.controls.store, dependencies.controls.audit);
+    if (dependencies.authoring) this.authoring = new CampaignAuthoringService(
+      dependencies.authoring.repository,
+      dependencies.authoring.audit,
+      dependencies.authoring.approvalThreshold,
+      dependencies.authoring.activeSenderId,
+    );
   }
 
   async dispatchCampaign(context: AuthorizationContext, campaignId: string): Promise<DispatchResult> {
@@ -23,6 +38,19 @@ export class CampaignService {
     if (command.organizationId !== context.organizationId) {
       throw new Error("Campaign does not belong to the authorized organization.");
     }
-    return this.dispatch.dispatch(command);
+    if (this.controls) await this.controls.transition(campaignId, "QUEUED", context.organizationId);
+    const result = await this.dispatch.dispatch(command);
+    if (this.controls) await this.controls.startAfterDispatch(campaignId, context.organizationId, result.queued);
+    return result;
+  }
+
+  async transitionCampaign(context: AuthorizationContext, campaignId: string, state: CampaignState): Promise<void> {
+    if (!this.controls) throw new Error("Campaign controls are unavailable.");
+    await this.controls.transitionAuthorized(context, campaignId, state);
+  }
+
+  async createDraft(context: AuthorizationContext, input: CampaignDraftInput) {
+    if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
+    return this.authoring.createDraft(context, input);
   }
 }

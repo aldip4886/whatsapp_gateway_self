@@ -8,6 +8,14 @@ import type { DispatchFailureClass } from "../../modules/messaging/application/e
 
 type HttpTransport = (url: string, init: RequestInit) => Promise<Response>;
 
+function retryAfterMilliseconds(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1_000);
+  const retryAt = Date.parse(value);
+  return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
+}
+
 export class MetaCloudApiError extends Error {
   readonly failureClass: DispatchFailureClass;
 
@@ -46,13 +54,18 @@ export class MetaCloudApi implements WhatsAppProvider {
         body: JSON.stringify({
           messaging_product: "whatsapp",
           to: message.recipientPhoneE164,
+          ...(message.callbackData ? { biz_opaque_callback_data: message.callbackData } : {}),
           ...this.toProviderPayload(message.message),
         }),
       },
     );
 
     if (!response.ok) {
-      throw new MetaCloudApiError(response.status, `Meta send failed with status ${response.status}.`);
+      throw new MetaCloudApiError(
+        response.status,
+        `Meta send failed with status ${response.status}.`,
+        response.status === 429 ? retryAfterMilliseconds(response.headers.get("retry-after")) : undefined,
+      );
     }
     const payload = (await response.json()) as { messages?: Array<{ id?: string }> };
     const providerMessageId = payload.messages?.[0]?.id;
@@ -68,11 +81,20 @@ export class MetaCloudApi implements WhatsAppProvider {
       const providerMessageId = typeof status.id === "string" ? status.id : undefined;
       const rawStatus = status.status;
       if (!providerMessageId || (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed")) return [];
+      const timestamp = typeof status.timestamp === "string" ? Number(status.timestamp) * 1000 : Date.now();
+      const occurredAt = new Date(timestamp);
+      if (!Number.isFinite(occurredAt.getTime())) return [];
+      const errors = Array.isArray(status.errors) ? status.errors : [];
+      const errorReason = errors
+        .map((error) => error && typeof error === "object" ? (error as { message?: unknown }).message : undefined)
+        .find((message): message is string => typeof message === "string");
+      const callbackData = typeof status.biz_opaque_callback_data === "string" ? status.biz_opaque_callback_data : undefined;
       return [{
         providerMessageId,
         status: rawStatus.toUpperCase() as NormalizedStatusEvent["status"],
-        occurredAt: new Date(typeof status.timestamp === "string" ? Number(status.timestamp) * 1000 : Date.now()),
-        ...(typeof status.errors === "string" ? { errorReason: status.errors } : {}),
+        occurredAt,
+        ...(callbackData ? { callbackData } : {}),
+        ...(errorReason ? { errorReason } : {}),
       }];
     });
   }

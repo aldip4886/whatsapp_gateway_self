@@ -33,6 +33,7 @@ Start with a **modular monolith + background workers**, not microservices. Use R
 - [PRD v1.0](docs/PRD-v1.0.md)
 - [Codebase architecture](docs/ARCHITECTURE.md)
 - [Reliable Core Messaging spec](docs/specs/reliable-core-messaging.md)
+- [Reliable messaging runbook](docs/runbooks/reliable-messaging.md)
 - [Version history](docs/VERSIONING.md)
 - [Visual reference overview](docs/REFERENCE-VISUALS.md)
 - [Architecture reference diagrams](docs/images/README.md)
@@ -40,10 +41,12 @@ Start with a **modular monolith + background workers**, not microservices. Use R
 ## Local configuration
 
 Copy `.env.example` to `.env.local` and provide local PostgreSQL, Redis, and
-WhatsApp webhook verification values. Secrets must stay outside version control.
+WhatsApp credentials. Secrets must stay outside version control.
 
 Start local infrastructure with `docker compose up -d postgres redis`, then run
 `npm run db:generate` and `npm run db:migrate` after setting `DATABASE_URL`.
+Run the API and message worker separately with `npm run start:api` and
+`npm run start:worker`.
 
 ## Planned delivery
 
@@ -62,4 +65,5 @@ Start local infrastructure with `docker compose up -d postgres redis`, then run
 - Make processing idempotent and webhook handling resilient.
 - Keep AI answers grounded in approved knowledge and hand off when uncertain.
 
-> This repository currently contains product documentation and visual architecture references. Implementation is planned.
+> The reliable messaging slice is under active implementation; inbox, automation,
+> and AI capabilities remain planned phases.

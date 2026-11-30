@@ -1,0 +1,158 @@
+import { DelayedError, Worker } from "bullmq";
+import { MetaCloudApi, MetaCloudApiError } from "../adapters/whatsapp/meta-cloud-api.js";
+import { createDatabaseClient } from "../adapters/database/prisma-client.js";
+import { PrismaConsentPolicy } from "../adapters/database/consent-policy.js";
+import { redisConnection } from "../api/bootstrap.js";
+import { classifyProviderError } from "../modules/messaging/application/error-classification.js";
+import type { DispatchJob } from "../modules/messaging/domain/types.js";
+import { createWhatsAppSendProcessor, type MessageOutcome } from "./whatsapp-send-processor.js";
+import { CAMPAIGN_DISPATCH_QUEUE } from "../adapters/queue/bullmq-dispatch-queue.js";
+import { loadConfig } from "../platform/config.js";
+import { PrismaWebhookEventStore } from "../adapters/database/webhook-event-store.js";
+import { createWebhookProcessingWorker } from "./webhook-processing-worker.js";
+import { createWebhookStatusProcessor } from "./webhook-status-processor.js";
+import { completeCampaignIfSettled } from "./campaign-completion.js";
+
+const config = loadConfig(process.env);
+const accessToken = config.whatsappAccessToken;
+const senderId = config.whatsappSenderId;
+const phoneNumberId = config.whatsappPhoneNumberId;
+if (!accessToken || !senderId || !phoneNumberId) {
+  throw new Error("Worker requires WHATSAPP_ACCESS_TOKEN, WHATSAPP_SENDER_ID, and WHATSAPP_PHONE_NUMBER_ID.");
+}
+
+function positiveInteger(name: string, fallback: number): number {
+  const value = process.env[name] === undefined ? fallback : Number(process.env[name]);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer.`);
+  return value;
+}
+
+const workerConcurrency = positiveInteger("WHATSAPP_WORKER_CONCURRENCY", 5);
+const rateLimitMax = positiveInteger("WHATSAPP_RATE_LIMIT_MAX", 10);
+const rateLimitDurationMs = positiveInteger("WHATSAPP_RATE_LIMIT_DURATION_MS", 1_000);
+
+const database = createDatabaseClient();
+const provider = new MetaCloudApi({ accessToken, apiVersion: config.whatsappApiVersion });
+const consent = new PrismaConsentPolicy(database);
+const outcomes = {
+  async claim(job: DispatchJob) {
+    try {
+      await database.messageSendOutcome.create({
+        data: {
+          idempotencyKey: job.idempotencyKey,
+          campaignId: job.campaignId,
+          organizationId: job.organizationId,
+          recipientSnapshotId: job.recipientSnapshotId,
+          recipientId: job.recipientId,
+          status: "SENDING",
+        },
+      });
+      return true;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "P2002") throw error;
+      const retried = await database.messageSendOutcome.updateMany({
+        where: { idempotencyKey: job.idempotencyKey, status: "RETRYABLE" },
+        data: { status: "SENDING", failureClass: null, errorReason: null },
+      });
+      return retried.count === 1;
+    }
+  },
+  async record(outcome: MessageOutcome, job: DispatchJob) {
+    await database.messageSendOutcome.updateMany({
+      where: {
+        idempotencyKey: outcome.idempotencyKey,
+        status: { in: ["SENDING", "RETRYABLE", "UNKNOWN"] },
+      },
+      data: {
+        status: outcome.status,
+        ...(outcome.providerMessageId ? { providerMessageId: outcome.providerMessageId } : {}),
+        ...(outcome.failureClass ? { failureClass: outcome.failureClass } : {}),
+        ...(outcome.errorReason ? { errorReason: outcome.errorReason } : {}),
+      },
+    });
+  },
+};
+
+const send = createWhatsAppSendProcessor(provider, outcomes);
+let worker: Worker<DispatchJob>;
+worker = new Worker<DispatchJob>(CAMPAIGN_DISPATCH_QUEUE, async (job, token) => {
+  const data = job.data;
+  if (data.senderId !== senderId) throw Object.assign(new Error("Dispatch sender does not match the configured WhatsApp sender."), { failureClass: "VALIDATION" });
+
+  const campaign = await database.campaign.findUnique({ where: { id: data.campaignId }, select: { state: true } });
+  if (!campaign) throw new Error(`Campaign ${data.campaignId} was not found.`);
+  if (campaign.state === "PAUSED" || campaign.state === "QUEUED") {
+    await job.moveToDelayed(Date.now() + 5_000, token);
+    throw new DelayedError();
+  }
+
+  if (!(await outcomes.claim(data))) {
+    await completeCampaignIfSettled(database, data.campaignId);
+    return;
+  }
+
+  if (campaign.state === "CANCELLED") {
+    await outcomes.record({ idempotencyKey: data.idempotencyKey, status: "CANCELLED", errorReason: "Campaign was cancelled before this recipient was sent." }, data);
+    return;
+  }
+  if (campaign.state !== "RUNNING") throw new Error(`Campaign is not running (current state: ${campaign.state}).`);
+
+  const decision = await consent.check({
+    organizationId: data.organizationId,
+    senderId: data.senderId,
+    recipientId: data.recipientId,
+  });
+  if (!decision.eligible) {
+    const failureClass = "POLICY_CONSENT" as const;
+    await outcomes.record({ idempotencyKey: data.idempotencyKey, status: "FAILED", failureClass, errorReason: `Recipient is not eligible: ${decision.reason}.` }, data);
+    await completeCampaignIfSettled(database, data.campaignId);
+    return;
+  }
+
+  try {
+    await send({ ...data, senderId: phoneNumberId });
+  } catch (error) {
+    if (error instanceof MetaCloudApiError && error.status === 429 && error.retryAfterMs !== undefined) {
+      await worker.rateLimit(Math.max(1, error.retryAfterMs));
+      throw Worker.RateLimitError();
+    }
+    throw error;
+  }
+  await completeCampaignIfSettled(database, data.campaignId);
+}, {
+  connection: redisConnection(config.redisUrl),
+  concurrency: workerConcurrency,
+  limiter: {
+    max: rateLimitMax,
+    duration: rateLimitDurationMs,
+  },
+});
+const webhookEvents = new PrismaWebhookEventStore(database);
+const webhookWorker = createWebhookProcessingWorker(
+  redisConnection(config.redisUrl),
+  webhookEvents,
+  createWebhookStatusProcessor(provider, database),
+);
+
+worker.on("failed", (job, error) => {
+  console.error(JSON.stringify({ event: "whatsapp_send_job_failed", jobId: job?.id, attemptsMade: job?.attemptsMade, failureClass: classifyProviderError(error), message: error.message }));
+});
+worker.on("error", (error) => {
+  console.error(JSON.stringify({ event: "whatsapp_worker_error", message: error.message }));
+});
+webhookWorker.on("failed", (job, error) => {
+  console.error(JSON.stringify({ event: "webhook_processing_job_failed", jobId: job?.id, attemptsMade: job?.attemptsMade, message: error.message }));
+});
+webhookWorker.on("error", (error) => {
+  console.error(JSON.stringify({ event: "webhook_worker_error", message: error.message }));
+});
+
+let closing = false;
+async function shutdown(): Promise<void> {
+  if (closing) return;
+  closing = true;
+  await Promise.all([worker.close(), webhookWorker.close()]);
+  await database.$disconnect();
+}
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());

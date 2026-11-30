@@ -4,6 +4,7 @@ export type ProviderOutboundMessage = {
   senderPhoneId: string;
   recipientPhoneE164: string;
   message: OutboundMessage;
+  callbackData?: string;
 };
 
 export type ProviderSendResult = {
@@ -14,6 +15,7 @@ export type NormalizedStatusEvent = {
   providerMessageId: string;
   status: "SENT" | "DELIVERED" | "READ" | "FAILED";
   occurredAt: Date;
+  callbackData?: string;
   errorReason?: string;
 };
 
