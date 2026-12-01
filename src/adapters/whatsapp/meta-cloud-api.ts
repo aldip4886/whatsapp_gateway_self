@@ -1,5 +1,6 @@
 import type {
   NormalizedStatusEvent,
+  NormalizedReplyEvent,
   ProviderOutboundMessage,
   ProviderSendResult,
   WhatsAppProvider,
@@ -14,6 +15,12 @@ function retryAfterMilliseconds(value: string | null): number | undefined {
   if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1_000);
   const retryAt = Date.parse(value);
   return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
 }
 
 export class MetaCloudApiError extends Error {
@@ -74,29 +81,68 @@ export class MetaCloudApi implements WhatsAppProvider {
   }
 
   normalizeStatus(payload: unknown): readonly NormalizedStatusEvent[] {
-    const statuses = (payload as { entry?: Array<{ changes?: Array<{ value?: { statuses?: Array<Record<string, unknown>> } }> }> }).entry
-      ?.flatMap((entry) => entry.changes ?? [])
-      .flatMap((change) => change.value?.statuses ?? []) ?? [];
-    return statuses.flatMap((status) => {
-      const providerMessageId = typeof status.id === "string" ? status.id : undefined;
-      const rawStatus = status.status;
-      if (!providerMessageId || (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed")) return [];
-      const timestamp = typeof status.timestamp === "string" ? Number(status.timestamp) * 1000 : Date.now();
-      const occurredAt = new Date(timestamp);
-      if (!Number.isFinite(occurredAt.getTime())) return [];
-      const errors = Array.isArray(status.errors) ? status.errors : [];
-      const errorReason = errors
-        .map((error) => error && typeof error === "object" ? (error as { message?: unknown }).message : undefined)
-        .find((message): message is string => typeof message === "string");
-      const callbackData = typeof status.biz_opaque_callback_data === "string" ? status.biz_opaque_callback_data : undefined;
-      return [{
-        providerMessageId,
-        status: rawStatus.toUpperCase() as NormalizedStatusEvent["status"],
-        occurredAt,
-        ...(callbackData ? { callbackData } : {}),
-        ...(errorReason ? { errorReason } : {}),
-      }];
-    });
+    const root = asRecord(payload);
+    if (!root || !Array.isArray(root.entry)) return [];
+
+    const normalized: NormalizedStatusEvent[] = [];
+    for (const entryValue of root.entry) {
+      const entry = asRecord(entryValue);
+      if (!entry || !Array.isArray(entry.changes)) continue;
+      for (const changeValue of entry.changes) {
+        const change = asRecord(changeValue);
+        const value = asRecord(change?.value);
+        if (!value || !Array.isArray(value.statuses)) continue;
+        for (const statusValue of value.statuses) {
+          const status = asRecord(statusValue);
+          const providerMessageId = typeof status?.id === "string" ? status.id : undefined;
+          const rawStatus = status?.status;
+          if (!providerMessageId || (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed")) continue;
+          const timestamp = typeof status.timestamp === "string" ? Number(status.timestamp) * 1000 : Date.now();
+          const occurredAt = new Date(timestamp);
+          if (!Number.isFinite(occurredAt.getTime())) continue;
+          const errors = Array.isArray(status.errors) ? status.errors : [];
+          const errorReason = errors
+            .map((error) => asRecord(error)?.message)
+            .find((message): message is string => typeof message === "string");
+          const callbackData = typeof status.biz_opaque_callback_data === "string" ? status.biz_opaque_callback_data : undefined;
+          normalized.push({
+            providerMessageId,
+            status: rawStatus.toUpperCase() as NormalizedStatusEvent["status"],
+            occurredAt,
+            ...(callbackData ? { callbackData } : {}),
+            ...(errorReason ? { errorReason } : {}),
+          });
+        }
+      }
+    }
+    return normalized;
+  }
+
+  normalizeReplies(payload: unknown): readonly NormalizedReplyEvent[] {
+    const root = asRecord(payload);
+    if (!root || !Array.isArray(root.entry)) return [];
+
+    const replies: NormalizedReplyEvent[] = [];
+    for (const entryValue of root.entry) {
+      const entry = asRecord(entryValue);
+      if (!entry || !Array.isArray(entry.changes)) continue;
+      for (const changeValue of entry.changes) {
+        const change = asRecord(changeValue);
+        const value = asRecord(change?.value);
+        if (!value || !Array.isArray(value.messages)) continue;
+        for (const messageValue of value.messages) {
+          const message = asRecord(messageValue);
+          const context = asRecord(message?.context);
+          const providerReplyId = typeof message?.id === "string" ? message.id : undefined;
+          const providerMessageId = typeof context?.id === "string" ? context.id : undefined;
+          const timestamp = typeof message?.timestamp === "string" ? Number(message.timestamp) * 1_000 : Number.NaN;
+          const occurredAt = new Date(timestamp);
+          if (!providerReplyId || !providerMessageId || !Number.isFinite(occurredAt.getTime())) continue;
+          replies.push({ providerMessageId, providerReplyId, occurredAt });
+        }
+      }
+    }
+    return replies;
   }
 
   private toProviderPayload(message: ProviderOutboundMessage["message"]): Record<string, unknown> {

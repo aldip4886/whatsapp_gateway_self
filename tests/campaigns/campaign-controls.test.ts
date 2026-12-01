@@ -24,6 +24,26 @@ describe("CampaignControls", () => {
 
     await expect(controls.transition("campaign-1", "COMPLETED")).rejects.toMatchObject({ code: "INVALID_CAMPAIGN_TRANSITION" });
   });
+
+  it("requires an administrator to approve and audits the decision", async () => {
+    const events: unknown[] = [];
+    let approved = false;
+    const controls = new CampaignControls(
+      {
+        get: async () => ({ id: "campaign-1", organizationId: "org-1", state: "DRAFT" as const }),
+        transition: async () => {},
+        approve: async () => { const changed = !approved; approved = true; return changed; },
+      },
+      { record: async (event) => { events.push(event); } },
+    );
+    const admin = { userId: "admin-1", organizationId: "org-1", roles: ["ADMIN"] as const };
+    await controls.approveAuthorized(admin, "campaign-1");
+    await controls.approveAuthorized(admin, "campaign-1");
+
+    expect(approved).toBe(true);
+    expect(events).toHaveLength(1);
+    await expect(controls.approveAuthorized({ ...admin, roles: ["CAMPAIGN_MANAGER"] }, "campaign-1")).rejects.toThrow("Permission denied: admin:write");
+  });
 });
 
 describe("HealthChecks", () => {

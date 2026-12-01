@@ -26,13 +26,23 @@ export class ApiKeyIssuer {
 
   async issue(input: { organizationId: string; userId: string; roles: readonly PlatformRole[] }): Promise<{ id: string; token: string }> {
     const token = `wgw_${randomBytes(32).toString("hex")}`;
-    const record = await this.database.apiKey.create({
-      data: {
-        organizationId: input.organizationId,
-        userId: input.userId,
-        hash: hashApiKey(token),
-        roles: [...input.roles],
-      },
+    const record = await this.database.$transaction(async (transaction) => {
+      const apiKey = await transaction.apiKey.create({
+        data: {
+          organizationId: input.organizationId,
+          userId: input.userId,
+          hash: hashApiKey(token),
+          roles: [...input.roles],
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          organizationId: input.organizationId,
+          type: "permission.api_key.issued",
+          payload: { apiKeyId: apiKey.id, userId: input.userId, roles: [...input.roles] },
+        },
+      });
+      return apiKey;
     });
     return { id: record.id, token };
   }

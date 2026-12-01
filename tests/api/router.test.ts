@@ -44,4 +44,34 @@ describe("v1 API router", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ready: true });
   });
+
+  it("serves organization-scoped campaign metrics and CSV exports", async () => {
+    const filters: unknown[] = [];
+    const analytics = {
+      report: async (_context: AuthorizationContext, filter: unknown) => { filters.push(filter); return [{ campaignId: "campaign-1", delivered: 1 }]; },
+      exportCsv: async (_context: AuthorizationContext, filter: unknown) => { filters.push(filter); return '"campaign_id"\r\n'; },
+    };
+    const deps = { ...dependencies(), analytics: analytics as never };
+    const metrics = await handleApiRequest(new Request("http://localhost/api/v1/analytics/campaigns?campaignId=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa&from=2026-11-01T00:00:00.000Z"), deps);
+    const csv = await handleApiRequest(new Request("http://localhost/api/v1/analytics/campaigns/export.csv?campaignId=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), deps);
+
+    expect(metrics.status).toBe(200);
+    await expect(metrics.json()).resolves.toMatchObject({ campaigns: [{ delivered: 1 }] });
+    expect(csv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(filters).toHaveLength(2);
+  });
+
+  it("records consent changes through the authorized contact route", async () => {
+    let consentInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/consent", {
+      method: "POST",
+      body: JSON.stringify({ senderId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", status: "OPTED_OUT", source: "chat", scope: "service-updates" }),
+    }), {
+      ...dependencies(),
+      consent: { record: async (_context: AuthorizationContext, input: unknown) => { consentInput = input; return { id: "consent-1" }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(consentInput).toMatchObject({ status: "OPTED_OUT", scope: "service-updates" });
+  });
 });

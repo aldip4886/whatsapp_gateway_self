@@ -34,19 +34,24 @@ Start with a **modular monolith + background workers**, not microservices. Use R
 - [Codebase architecture](docs/ARCHITECTURE.md)
 - [Reliable Core Messaging spec](docs/specs/reliable-core-messaging.md)
 - [Reliable messaging runbook](docs/runbooks/reliable-messaging.md)
+- [Release checklist](docs/release-checklist.md)
 - [Version history](docs/VERSIONING.md)
 - [Visual reference overview](docs/REFERENCE-VISUALS.md)
 - [Architecture reference diagrams](docs/images/README.md)
 
 ## Local configuration
 
-Copy `.env.example` to `.env.local` and provide local PostgreSQL, Redis, and
-WhatsApp credentials. Secrets must stay outside version control.
+Copy `.env.example` to `.env`, set a unique `POSTGRES_PASSWORD`, its matching
+URL-encoded `COMPOSE_DATABASE_URL`, and valid WhatsApp credentials, then start
+the full stack with `docker compose up --build -d`.
+Compose waits for PostgreSQL and Redis, applies Prisma migrations, then starts
+the API and background worker. The API readiness endpoint is
+`http://localhost:3000/health/ready`. Keep `.env` out of version control.
 
-Start local infrastructure with `docker compose up -d postgres redis`, then run
-`npm run db:generate` and `npm run db:migrate` after setting `DATABASE_URL`.
-Run the API and message worker separately with `npm run start:api` and
-`npm run start:worker`.
+For host-based development, start only infrastructure with
+`docker compose up -d postgres redis`, generate the Prisma client with
+`npm run db:generate`, apply migrations with `npm run db:migrate`, then run the
+API and worker separately with `npm run start:api` and `npm run start:worker`.
 
 ## Planned delivery
 

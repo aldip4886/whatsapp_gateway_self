@@ -29,4 +29,24 @@ export class PrismaCampaignStateStore implements CampaignStateStore {
     });
     return result.count === 1 ? target : null;
   }
+
+  async approve(campaignId: string, organizationId: string): Promise<boolean> {
+    const campaign = await this.database.campaign.findFirst({
+      where: { id: campaignId, organizationId },
+      select: { approved: true },
+    });
+    if (!campaign) throw new Error("Campaign was not found.");
+    if (campaign.approved) return false;
+    const result = await this.database.campaign.updateMany({
+      where: { id: campaignId, organizationId, approved: false },
+      data: { approved: true },
+    });
+    if (result.count === 1) return true;
+    const latest = await this.database.campaign.findFirst({
+      where: { id: campaignId, organizationId },
+      select: { approved: true },
+    });
+    if (latest?.approved) return false;
+    throw new Error("Campaign approval changed concurrently; reload and retry.");
+  }
 }

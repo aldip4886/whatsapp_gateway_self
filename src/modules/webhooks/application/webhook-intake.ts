@@ -7,8 +7,9 @@ export class WebhookIntake {
 
   async accept(event: NormalizedWebhookEvent): Promise<WebhookAcceptance> {
     const result = await this.dependencies.events.insertIfNew(event);
-    if (!result.inserted) return { accepted: false, eventId: result.eventId };
+    // A prior request may have persisted the event but failed before it reached
+    // the queue. Re-enqueue duplicates so provider retries can recover that gap.
     await this.dependencies.queue.enqueue(result.eventId);
-    return { accepted: true, eventId: result.eventId };
+    return { accepted: result.inserted, eventId: result.eventId };
   }
 }

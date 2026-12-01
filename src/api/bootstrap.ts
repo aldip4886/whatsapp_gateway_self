@@ -20,6 +20,11 @@ import { WebhookIntake } from "../modules/webhooks/application/webhook-intake.js
 import { WhatsAppWebhookHttpHandler } from "../modules/webhooks/application/http-webhook.js";
 import { PrismaCampaignStateStore } from "../adapters/database/campaign-state-store.js";
 import { PrismaCampaignDraftRepository } from "../adapters/database/campaign-draft-repository.js";
+import { PrismaCampaignAnalyticsRepository } from "../adapters/database/campaign-analytics-repository.js";
+import { CampaignAnalyticsService } from "../modules/analytics/application/campaign-analytics.js";
+import { QueueOperations } from "../platform/queue-operations.js";
+import { PrismaConsentRepository } from "../adapters/database/consent-repository.js";
+import { ConsentService } from "../modules/contacts/application/consent-service.js";
 
 export type Application = { server: Server; close(): Promise<void> };
 
@@ -60,7 +65,8 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
       activeSenderId: options.activeSenderId,
     },
   });
-  const contactService = new ContactService(new PrismaContactRepository(database));
+  const contactService = new ContactService(new PrismaContactRepository(database), audit);
+  const consentService = new ConsentService(new PrismaConsentRepository(database), audit);
   const webhookHandler = new WhatsAppWebhookHttpHandler(
     new WebhookIntake({ events: new PrismaWebhookEventStore(database), queue: webhookQueue }),
     { verifyToken: options.webhookVerifyToken, appSecret: options.webhookAppSecret },
@@ -71,6 +77,9 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     contacts: contactService,
     rateLimiter: new InMemoryRateLimiter(100, 60_000),
     webhook: webhookHandler,
+    analytics: new CampaignAnalyticsService(new PrismaCampaignAnalyticsRepository(database)),
+    queueOperations: new QueueOperations([queue, webhookQueue]),
+    consent: consentService,
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },

@@ -9,6 +9,12 @@ describe("RBAC", () => {
     expect(can(analyst, "campaign:dispatch")).toBe(false);
   });
 
+  it("limits queue operations visibility to administrators", () => {
+    const admin: AuthorizationContext = { ...analyst, roles: ["ADMIN"] };
+    expect(can(admin, "operations:read")).toBe(true);
+    expect(can(analyst, "operations:read")).toBe(false);
+  });
+
   it("throws a consistent authorization error", () => {
     expect(() => requirePermission(analyst, "campaign:dispatch")).toThrow("Permission denied: campaign:dispatch");
   });

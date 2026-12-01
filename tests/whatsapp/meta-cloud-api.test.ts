@@ -23,6 +23,20 @@ describe("MetaCloudApi", () => {
     ]);
   });
 
+  it("safely ignores malformed and unknown status payloads", () => {
+    const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0" });
+    expect(provider.normalizeStatus(null)).toEqual([]);
+    expect(provider.normalizeStatus({ entry: [{ changes: [{ value: { statuses: [null, {}, { id: "wamid.2", status: "queued" }] } }] }] })).toEqual([]);
+  });
+
+  it("normalizes replies linked to an outbound provider message", () => {
+    const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0" });
+    expect(provider.normalizeReplies({ entry: [{ changes: [{ value: { messages: [{ id: "wamid.reply", timestamp: "1700000000", context: { id: "wamid.outbound" } }] } }] }] })).toMatchObject([
+      { providerReplyId: "wamid.reply", providerMessageId: "wamid.outbound", occurredAt: new Date(1_700_000_000_000) },
+    ]);
+    expect(provider.normalizeReplies({ entry: [{ changes: [{ value: { messages: [{ id: "wamid.unlinked", timestamp: "1700000000" }] } }] }] })).toEqual([]);
+  });
+
   it("classifies rate limits and server failures for safe retry", () => {
     expect(classifyProviderError(new MetaCloudApiError(429, "rate limited"))).toBe("PROVIDER_LIMIT");
     expect(classifyProviderError(new MetaCloudApiError(503, "unavailable"))).toBe("TRANSIENT");

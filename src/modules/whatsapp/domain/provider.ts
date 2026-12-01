@@ -19,7 +19,14 @@ export type NormalizedStatusEvent = {
   errorReason?: string;
 };
 
+export type NormalizedReplyEvent = {
+  providerMessageId: string;
+  providerReplyId: string;
+  occurredAt: Date;
+};
+
 export interface WhatsAppProvider {
   send(message: ProviderOutboundMessage): Promise<ProviderSendResult>;
   normalizeStatus(payload: unknown): readonly NormalizedStatusEvent[];
+  normalizeReplies(payload: unknown): readonly NormalizedReplyEvent[];
 }

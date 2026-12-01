@@ -17,6 +17,7 @@ export interface CampaignStateStore {
   get(campaignId: string): Promise<{ id: string; organizationId: string; state: CampaignState } | null>;
   transition(campaignId: string, from: CampaignState, to: CampaignState): Promise<void>;
   startAfterDispatch?(campaignId: string, queuedRecipientCount: number): Promise<CampaignState | null>;
+  approve?(campaignId: string, organizationId: string): Promise<boolean>;
 }
 
 export class CampaignControlError extends Error {
@@ -50,6 +51,23 @@ export class CampaignControls {
   async transitionAuthorized(context: AuthorizationContext, campaignId: string, to: CampaignState): Promise<void> {
     requirePermission(context, "campaign:write");
     await this.transition(campaignId, to, context.organizationId);
+  }
+
+  async approveAuthorized(context: AuthorizationContext, campaignId: string): Promise<void> {
+    requirePermission(context, "admin:write");
+    const campaign = await this.store.get(campaignId);
+    if (!campaign || campaign.organizationId !== context.organizationId) {
+      throw new CampaignControlError("CAMPAIGN_NOT_FOUND", "Campaign was not found.");
+    }
+    if (!this.store.approve) throw new Error("Campaign approval is unavailable.");
+    const changed = await this.store.approve(campaignId, context.organizationId);
+    if (changed) {
+      await this.audit.record({
+        organizationId: context.organizationId,
+        type: "campaign.approved",
+        payload: { campaignId, approvedBy: context.userId },
+      });
+    }
   }
 
   async startAfterDispatch(campaignId: string, organizationId: string, queuedRecipientCount: number): Promise<void> {

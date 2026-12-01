@@ -17,6 +17,16 @@ export function createWebhookStatusProcessor(provider: MetaCloudApi, database: D
     if (event.provider !== "whatsapp") throw new Error(`Unsupported webhook provider: ${event.provider}.`);
 
     const statuses = provider.normalizeStatus(event.payload);
+    const replies = provider.normalizeReplies(event.payload);
+    if (statuses.length === 0 && replies.length === 0) {
+      console.info(JSON.stringify({
+        event: "webhook_event_ignored",
+        provider: event.provider,
+        webhookEventId: event.id,
+        reason: "no_recognized_status_updates",
+      }));
+      return;
+    }
     for (const status of statuses) {
       const result = await database.messageSendOutcome.updateMany({
         where: {
@@ -55,6 +65,43 @@ export function createWebhookStatusProcessor(provider: MetaCloudApi, database: D
         select: { campaignId: true },
       });
       if (matchedOutcome) await completeCampaignIfSettled(database, matchedOutcome.campaignId);
+    }
+
+    for (const reply of replies) {
+      const outcome = await database.messageSendOutcome.findFirst({
+        where: { providerMessageId: reply.providerMessageId },
+        select: { organizationId: true, campaignId: true, recipientSnapshotId: true },
+      });
+      if (!outcome) {
+        console.info(JSON.stringify({
+          event: "webhook_reply_unmatched",
+          provider: event.provider,
+          webhookEventId: event.id,
+          providerMessageId: reply.providerMessageId,
+          providerReplyId: reply.providerReplyId,
+        }));
+        continue;
+      }
+      await database.campaignReply.createMany({
+        data: [{
+          organizationId: outcome.organizationId,
+          campaignId: outcome.campaignId,
+          recipientSnapshotId: outcome.recipientSnapshotId,
+          outboundProviderMessageId: reply.providerMessageId,
+          providerReplyId: reply.providerReplyId,
+          occurredAt: reply.occurredAt,
+        }],
+        skipDuplicates: true,
+      });
+      console.info(JSON.stringify({
+        event: "campaign_reply_reconciled",
+        provider: event.provider,
+        webhookEventId: event.id,
+        campaignId: outcome.campaignId,
+        recipientSnapshotId: outcome.recipientSnapshotId,
+        providerMessageId: reply.providerMessageId,
+        providerReplyId: reply.providerReplyId,
+      }));
     }
   };
 }

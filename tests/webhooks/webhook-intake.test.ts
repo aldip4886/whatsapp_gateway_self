@@ -15,7 +15,28 @@ describe("webhook intake", () => {
     const event = { provider: "whatsapp" as const, providerEventId: "event-1", payload: {} };
     await expect(intake.accept(event)).resolves.toEqual({ accepted: true, eventId: "event-1" });
     await expect(intake.accept(event)).resolves.toEqual({ accepted: false, eventId: "event-1" });
-    expect(queued).toEqual(["event-1"]);
+    expect(queued).toEqual(["event-1", "event-1"]);
+  });
+
+  it("re-enqueues a persisted event when the first queue attempt fails", async () => {
+    let persisted = false;
+    let attempts = 0;
+    const intake = new WebhookIntake({
+      events: { insertIfNew: async (event) => {
+        const inserted = !persisted;
+        persisted = true;
+        return { inserted, eventId: event.providerEventId };
+      } },
+      queue: { enqueue: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("Redis unavailable");
+      } },
+    });
+    const event = { provider: "whatsapp" as const, providerEventId: "event-retry", payload: {} };
+
+    await expect(intake.accept(event)).rejects.toThrow("Redis unavailable");
+    await expect(intake.accept(event)).resolves.toEqual({ accepted: false, eventId: "event-retry" });
+    expect(attempts).toBe(2);
   });
 
   it("verifies Meta signatures", () => {

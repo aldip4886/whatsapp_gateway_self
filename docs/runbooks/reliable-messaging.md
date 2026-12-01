@@ -75,7 +75,9 @@ need operator review if no status webhook arrives.
 - Verify the request signature before parsing business events.
 - Check the provider event ID for deduplication.
 - Persist the event before acknowledging the request.
-- Replay only persisted events that have not completed processing.
+- Duplicate provider deliveries re-enqueue events after exhausted queue jobs, allowing provider retries to recover queue or worker failures. Processed events remain idempotent and are acknowledged without applying status effects twice.
+- For manual recovery, replay only persisted events that have not completed processing.
+- Check structured `webhook_event_ignored` records for valid deliveries that contain no recognized status updates; malformed status records are safely ignored and logged without retrying indefinitely.
 
 ## Recovery
 
@@ -83,3 +85,33 @@ need operator review if no status webhook arrives.
 - Restore PostgreSQL from a verified backup.
 - Verify recipient snapshots, consent history, and webhook event IDs.
 - Restart workers and monitor duplicate prevention and dead-letter counts.
+
+## Campaign analytics and operations
+
+- `GET /api/v1/analytics/campaigns?campaignId=<uuid>` returns a campaign report. Use `from` and/or `to` ISO-8601 timestamps for a time-period report. Reports require `analytics:read` and always scope to the caller's organization.
+- Time-period recipient outcomes are selected by send-attempt creation time; reply rows are selected by provider reply time. Sent counts include SENT, DELIVERED, and READ outcomes. Delivery rate is delivered/sent, read rate is read/delivered, and reply rate is unique replying recipients/delivered.
+- `GET /api/v1/analytics/campaigns/export.csv` accepts the same filters and exports recipient outcome rows. CSV fields are quoted and spreadsheet formulas are neutralized.
+- Inbound replies count only when Meta provides `messages[].context.id` linking the reply to an outbound provider message. Message contents are not stored in the reply attribution table.
+- `GET /api/v1/operations/queues` requires `operations:read` and reports waiting, active, delayed, failed, and completed job counts plus up to 10 recent failure reasons. Review a failure before replaying it; queue job payloads are not exposed by this endpoint.
+
+## Database backup and restore check
+
+Keep backups outside the database host and apply the organization's retention policy. For a local Compose backup, create a host-side `backups` directory, then write a custom-format dump inside the PostgreSQL container and copy it out:
+
+```powershell
+New-Item -ItemType Directory -Force backups | Out-Null
+docker compose exec -T postgres sh -c 'pg_dump --format=custom -U postgres -d whatsapp_gateway -f /tmp/whatsapp_gateway.dump'
+docker compose cp postgres:/tmp/whatsapp_gateway.dump ./backups/whatsapp_gateway.dump
+```
+
+Exercise restoration only into a separate verification database. The following commands do not overwrite `whatsapp_gateway`:
+
+```powershell
+docker compose cp ./backups/whatsapp_gateway.dump postgres:/tmp/whatsapp_gateway.dump
+docker compose exec -T postgres createdb -U postgres whatsapp_gateway_restore_check
+docker compose exec -T postgres pg_restore --exit-on-error --no-owner -U postgres -d whatsapp_gateway_restore_check /tmp/whatsapp_gateway.dump
+docker compose exec -T postgres psql -U postgres -d whatsapp_gateway_restore_check -c 'SELECT count(*) FROM "WebhookEvent";'
+docker compose exec -T postgres dropdb -U postgres whatsapp_gateway_restore_check
+```
+
+Record the dump timestamp, restore result, and row-count check with the release evidence. Transfer the dump to protected off-host storage and verify its checksum after transfer. Never run restore checks against the production database name.

@@ -58,6 +58,11 @@ export class CampaignAuthoringService {
       type: "campaign.draft.created",
       payload: { campaignId: draft.id, senderId: draft.senderId, recipientCount: draft.recipientCount },
     });
+    await this.audit.record({
+      organizationId: draft.organizationId,
+      type: "campaign.audience.snapshotted",
+      payload: { campaignId: draft.id, recipientCount: draft.recipientCount },
+    });
     return draft;
   }
 }

@@ -5,7 +5,9 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:load:webhook": "node scripts/webhook-burst.mjs",
     "typecheck": "tsc --noEmit",
+    "release:check": "npm run db:validate && npm run typecheck && npm test && docker compose config --quiet",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate deploy",

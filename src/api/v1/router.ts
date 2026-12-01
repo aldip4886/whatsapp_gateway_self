@@ -4,6 +4,10 @@ import { ContactService } from "../../modules/contacts/application/contact-servi
 import type { RateLimiter } from "../../platform/rate-limit.js";
 import type { HealthChecks } from "../../platform/health.js";
 import type { WhatsAppWebhookHttpHandler } from "../../modules/webhooks/application/http-webhook.js";
+import type { CampaignAnalyticsService } from "../../modules/analytics/application/campaign-analytics.js";
+import type { AnalyticsFilter } from "../../modules/analytics/domain/types.js";
+import type { QueueOperations } from "../../platform/queue-operations.js";
+import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -16,6 +20,9 @@ export type ApiDependencies = {
   rateLimiter?: RateLimiter;
   health?: HealthChecks;
   webhook?: WhatsAppWebhookHttpHandler;
+  analytics?: CampaignAnalyticsService;
+  queueOperations?: QueueOperations;
+  consent?: ConsentService;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -45,10 +52,50 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json({ error: "Rate limit exceeded" }, 429);
     }
 
+    if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {
+      const metrics = await dependencies.analytics.report(context, analyticsFilter(url));
+      return json({ campaigns: metrics });
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns/export.csv" && dependencies.analytics) {
+      const csv = await dependencies.analytics.exportCsv(context, analyticsFilter(url));
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="campaign-results.csv"',
+        },
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/operations/queues" && dependencies.queueOperations) {
+      return json({ queues: await dependencies.queueOperations.snapshot(context) });
+    }
+
+    const consentMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/consent$/);
+    if (request.method === "POST" && consentMatch && dependencies.consent) {
+      const body = await parseJson(request);
+      if (typeof body.senderId !== "string" || (body.status !== "OPTED_IN" && body.status !== "OPTED_OUT") || typeof body.source !== "string" || typeof body.scope !== "string") {
+        return json({ error: "senderId, status, source, and scope are required" }, 400);
+      }
+      const consent = await dependencies.consent.record(context, {
+        contactId: consentMatch[1]!,
+        senderId: body.senderId,
+        status: body.status,
+        source: body.source,
+        scope: body.scope,
+      });
+      return json(consent, 201);
+    }
+
     const dispatchMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/dispatch$/);
     if (request.method === "POST" && dispatchMatch) {
       const result = await dependencies.campaigns.dispatchCampaign(context, dispatchMatch[1]!);
       return json(result, 202);
+    }
+
+    const approvalMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/approve$/);
+    if (request.method === "POST" && approvalMatch) {
+      await dependencies.campaigns.approveCampaign(context, approvalMatch[1]!);
+      return json({ campaignId: approvalMatch[1], approved: true }, 200);
     }
 
     const controlMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/(pause|resume|cancel)$/);
@@ -99,4 +146,15 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     if (message.includes("Invalid") || message.includes("required") || message.includes("E.164")) return json({ error: message }, 400);
     return json({ error: message }, 422);
   }
+}
+
+function analyticsFilter(url: URL): AnalyticsFilter {
+  const campaignId = url.searchParams.get("campaignId") ?? undefined;
+  const fromValue = url.searchParams.get("from");
+  const toValue = url.searchParams.get("to");
+  return {
+    ...(campaignId ? { campaignId } : {}),
+    ...(fromValue ? { from: new Date(fromValue) } : {}),
+    ...(toValue ? { to: new Date(toValue) } : {}),
+  };
 }

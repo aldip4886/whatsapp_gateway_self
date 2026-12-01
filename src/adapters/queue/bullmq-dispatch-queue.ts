@@ -1,6 +1,7 @@
 import { Queue, type ConnectionOptions } from "bullmq";
 import type { DispatchJob } from "../../modules/messaging/domain/types.js";
 import type { DispatchQueue, EnqueueResult } from "./dispatch-queue.js";
+import type { QueueSummary } from "../../platform/queue-operations.js";
 
 export const CAMPAIGN_DISPATCH_QUEUE = "campaign-dispatch";
 
@@ -16,8 +17,10 @@ export function dispatchJobOptions(job: DispatchJob) {
 
 export class BullMqDispatchQueue implements DispatchQueue {
   private readonly queue: Queue<DispatchJob>;
+  private readonly queueName: string;
 
   constructor(connection: ConnectionOptions, queueName = CAMPAIGN_DISPATCH_QUEUE) {
+    this.queueName = queueName;
     this.queue = new Queue<DispatchJob>(queueName, { connection });
   }
 
@@ -34,5 +37,27 @@ export class BullMqDispatchQueue implements DispatchQueue {
 
   async ping(): Promise<void> {
     await this.queue.getJobCounts();
+  }
+
+  async inspect(): Promise<QueueSummary> {
+    const [counts, failedJobs] = await Promise.all([
+      this.queue.getJobCounts("waiting", "active", "delayed", "failed", "completed"),
+      this.queue.getFailed(0, 9),
+    ]);
+    return {
+      name: this.queueName,
+      counts: {
+        waiting: counts.waiting ?? 0,
+        active: counts.active ?? 0,
+        delayed: counts.delayed ?? 0,
+        failed: counts.failed ?? 0,
+        completed: counts.completed ?? 0,
+      },
+      recentFailures: failedJobs.map((job) => ({
+        jobId: job.id ?? "unknown",
+        attemptsMade: job.attemptsMade,
+        reason: job.failedReason.slice(0, 300).replace(/Bearer\s+\S+/gi, "Bearer [redacted]"),
+      })),
+    };
   }
 }

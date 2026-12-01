@@ -7,11 +7,12 @@ export type Permission =
   | "contact:read"
   | "contact:write"
   | "analytics:read"
+  | "operations:read"
   | "admin:write";
 
 const rolePermissions: Record<PlatformRole, readonly Permission[]> = {
-  SUPER_ADMIN: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read", "contact:write", "analytics:read", "admin:write"],
-  ADMIN: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read", "contact:write", "analytics:read", "admin:write"],
+  SUPER_ADMIN: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read", "contact:write", "analytics:read", "operations:read", "admin:write"],
+  ADMIN: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read", "contact:write", "analytics:read", "operations:read", "admin:write"],
   CAMPAIGN_MANAGER: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read", "contact:write", "analytics:read"],
   ANALYST: ["campaign:read", "contact:read", "analytics:read"],
   API_USER: ["campaign:read", "campaign:write", "campaign:dispatch", "contact:read"],
