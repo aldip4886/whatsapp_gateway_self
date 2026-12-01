@@ -34,6 +34,66 @@ enum MessageSendStatus {
   FAILED
 }
 
+model Organization {
+  id        String                    @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime                  @default(now())
+  updatedAt DateTime                  @updatedAt
+  wabas     WhatsAppBusinessAccount[]
+  senders   Sender[]
+  sessions  AdminSession[]
+
+  @@unique([name])
+}
+
+model WhatsAppBusinessAccount {
+  id                String        @id @default(uuid()) @db.Uuid
+  organizationId    String        @db.Uuid
+  providerAccountId String
+  displayName       String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  senders           Sender[]
+  sessions          AdminSession[]
+
+  @@unique([organizationId, providerAccountId])
+}
+
+model Sender {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  organizationId        String                  @db.Uuid
+  wabaId                String                  @db.Uuid
+  providerPhoneNumberId String                  @unique
+  displayName           String?
+  isActive              Boolean                 @default(true)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  organization          Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  waba                  WhatsAppBusinessAccount @relation(fields: [wabaId], references: [id], onDelete: Restrict)
+  sessions              AdminSession[]
+
+  @@index([organizationId, isActive])
+}
+
+model AdminSession {
+  id             String                  @id @default(uuid()) @db.Uuid
+  tokenHash      String                  @unique
+  userId         String                  @db.Uuid
+  organizationId String                  @db.Uuid
+  wabaId         String                  @db.Uuid
+  senderId       String                  @db.Uuid
+  roles          Json
+  expiresAt      DateTime
+  createdAt      DateTime                @default(now())
+  revokedAt      DateTime?
+  organization  Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  waba           WhatsAppBusinessAccount @relation(fields: [wabaId], references: [id], onDelete: Restrict)
+  sender         Sender                  @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, expiresAt])
+}
+
 model Campaign {
   id               String         @id @default(uuid()) @db.Uuid
   name             String         @default("Untitled campaign")

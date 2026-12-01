@@ -3,6 +3,9 @@ import type { ConnectionOptions } from "bullmq";
 import { createDatabaseClient } from "../adapters/database/prisma-client.js";
 import { PrismaApiKeyStore } from "../platform/auth/api-key-repository.js";
 import { ApiKeyAuthenticator } from "../platform/auth/api-key.js";
+import { RequestAuthenticatorChain } from "../platform/auth/request-authenticator.js";
+import { PrismaSessionStore } from "../platform/auth/session-repository.js";
+import { SessionAuthenticator } from "../platform/auth/session.js";
 import { InMemoryRateLimiter } from "../platform/rate-limit.js";
 import { PrismaCampaignRepository } from "../adapters/database/campaign-repository.js";
 import { PrismaRecipientSnapshotRepository } from "../adapters/database/recipient-snapshot-repository.js";
@@ -72,7 +75,10 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     { verifyToken: options.webhookVerifyToken, appSecret: options.webhookAppSecret },
   );
   const server = createApiServer({
-    authenticator: new ApiKeyAuthenticator(new PrismaApiKeyStore(database)),
+    authenticator: new RequestAuthenticatorChain({
+      session: new SessionAuthenticator(new PrismaSessionStore(database)),
+      apiKey: new ApiKeyAuthenticator(new PrismaApiKeyStore(database)),
+    }),
     campaigns: campaignService,
     contacts: contactService,
     rateLimiter: new InMemoryRateLimiter(100, 60_000),

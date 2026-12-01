@@ -21,6 +21,8 @@ const rolePermissions: Record<PlatformRole, readonly Permission[]> = {
 export type AuthorizationContext = {
   userId: string;
   organizationId: string;
+  wabaId?: string;
+  senderId?: string;
   roles: readonly PlatformRole[];
 };
 
