@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",
-    "bullmq": "^6.7.10"
+    "bullmq": "^6.7.10",
+    "xlsx": "^0.18.5"
   }
 }
