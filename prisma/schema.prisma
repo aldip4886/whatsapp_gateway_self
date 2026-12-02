@@ -23,6 +23,11 @@ enum ConsentStatus {
   OPTED_OUT
 }
 
+enum ContactImportStatus {
+  PENDING
+  COMMITTED
+}
+
 enum MessageSendStatus {
   SENDING
   UNKNOWN
@@ -148,6 +153,34 @@ model Contact {
   consents    Consent[]
 
   @@unique([organizationId, phoneE164])
+}
+
+model ContactImport {
+  id             String              @id @db.Uuid
+  organizationId String              @db.Uuid
+  status         ContactImportStatus
+  totalRows      Int
+  validRows      Int
+  duplicateRows  Int
+  errorRows      Int
+  createdAt      DateTime            @default(now())
+  rows           ContactImportRow[]
+
+  @@index([organizationId, createdAt])
+}
+
+model ContactImportRow {
+  id              String        @id @default(uuid()) @db.Uuid
+  contactImportId String        @db.Uuid
+  rowNumber       Int
+  status          String
+  phoneE164       String?
+  name            String?
+  duplicateOf     String?
+  errors          Json?
+  contactImport   ContactImport @relation(fields: [contactImportId], references: [id], onDelete: Cascade)
+
+  @@unique([contactImportId, rowNumber])
 }
 
 model Consent {
