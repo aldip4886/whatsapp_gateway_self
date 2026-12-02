@@ -14,6 +14,7 @@ describe("loadConfig", () => {
   it("loads the required runtime configuration", () => {
     expect(loadConfig(validEnv)).toEqual({
       nodeEnv: "test",
+      campaignApprovalThreshold: 1_000,
       databaseUrl: validEnv.DATABASE_URL,
       redisUrl: validEnv.REDIS_URL,
       whatsappApiVersion: validEnv.WHATSAPP_API_VERSION,

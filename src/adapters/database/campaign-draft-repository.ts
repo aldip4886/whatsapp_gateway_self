@@ -28,7 +28,8 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
         },
         select: { id: true, organizationId: true, name: true, senderId: true, state: true, approvalThreshold: true },
       });
-      return { ...campaign, recipientCount: contacts.length };
+      if (campaign.state !== "DRAFT") throw new Error("New campaign must start in DRAFT state.");
+      return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
 }

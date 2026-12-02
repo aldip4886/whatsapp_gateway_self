@@ -8,7 +8,7 @@ const application = createApplication({
   webhookVerifyToken: config.whatsappWebhookVerifyToken,
   webhookAppSecret: config.whatsappAppSecret,
   campaignApprovalThreshold: config.campaignApprovalThreshold,
-  activeSenderId: config.whatsappSenderId,
+  ...(config.whatsappSenderId === undefined ? {} : { activeSenderId: config.whatsappSenderId }),
 });
 const port = Number(process.env.PORT ?? 3000);
 

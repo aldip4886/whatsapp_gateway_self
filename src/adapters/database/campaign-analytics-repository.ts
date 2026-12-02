@@ -106,6 +106,7 @@ export class PrismaCampaignAnalyticsRepository implements CampaignAnalyticsRepos
         providerStatusAt: true,
         failureClass: true,
         errorReason: true,
+        createdAt: true,
       },
     });
     const campaignIds = [...new Set(outcomes.map(({ campaignId }) => campaignId))];

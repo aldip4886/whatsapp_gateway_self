@@ -12,7 +12,7 @@ describe("WhatsApp send processor", () => {
   it("records successful provider sends", async () => {
     const outcomes: unknown[] = [];
     const processor = createWhatsAppSendProcessor(
-      { send: async () => ({ providerMessageId: "wamid.1" }), normalizeStatus: () => [] },
+      { send: async () => ({ providerMessageId: "wamid.1" }), normalizeStatus: () => [], normalizeReplies: () => [] },
       { record: async (outcome) => { outcomes.push(outcome); } },
     );
     await processor(job);
@@ -22,7 +22,7 @@ describe("WhatsApp send processor", () => {
   it("records permanent failures without retrying them", async () => {
     const outcomes: unknown[] = [];
     const processor = createWhatsAppSendProcessor(
-      { send: async () => { throw new Error("invalid template"); }, normalizeStatus: () => [] },
+      { send: async () => { throw new Error("invalid template"); }, normalizeStatus: () => [], normalizeReplies: () => [] },
       { record: async (outcome) => { outcomes.push(outcome); } },
     );
     await processor(job);
@@ -31,7 +31,7 @@ describe("WhatsApp send processor", () => {
 
   it("rethrows transient failures so BullMQ can retry", async () => {
     const processor = createWhatsAppSendProcessor(
-      { send: async () => { throw new Error("network timeout"); }, normalizeStatus: () => [] },
+      { send: async () => { throw new Error("network timeout"); }, normalizeStatus: () => [], normalizeReplies: () => [] },
       { record: async () => {} },
     );
     await expect(processor(job)).rejects.toThrow("network timeout");

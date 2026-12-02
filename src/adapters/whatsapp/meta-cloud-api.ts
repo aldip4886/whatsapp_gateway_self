@@ -94,6 +94,7 @@ export class MetaCloudApi implements WhatsAppProvider {
         if (!value || !Array.isArray(value.statuses)) continue;
         for (const statusValue of value.statuses) {
           const status = asRecord(statusValue);
+          if (!status) continue;
           const providerMessageId = typeof status?.id === "string" ? status.id : undefined;
           const rawStatus = status?.status;
           if (!providerMessageId || (rawStatus !== "sent" && rawStatus !== "delivered" && rawStatus !== "read" && rawStatus !== "failed")) continue;
