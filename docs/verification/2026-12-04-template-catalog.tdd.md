@@ -21,4 +21,6 @@ RED evidence: `npm test -- --run tests/templates/template-catalog.test.ts tests/
 
 GREEN evidence: `npm run typecheck` passed. Focused test runs passed with 20 tests for preflight/provider behavior and 18 tests for catalog/API/RBAC behavior.
 
+Media and authoring evidence: the media adapter RED reproduced an unsupported `media` message, and the authoring/API RED checks reproduced text-only campaign validation. The GREEN command `npm run typecheck; npm test -- --run tests/api/router.test.ts tests/campaigns/campaign-authoring.test.ts tests/templates/template-catalog.test.ts tests/campaigns/campaign-preflight.test.ts` passed 25 tests. It proves catalog-validated template drafts and HTTPS image/document/video drafts cross the API boundary without raw provider payloads.
+
 Coverage: no coverage script is configured. Full-suite and release checks are recorded in the final handoff after execution.

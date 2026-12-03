@@ -15,6 +15,7 @@
 - Commit claims and persists a preview in one database transaction. Preview and commit both write audit events.
 - Public contact routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
 - Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
+- Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
 
 ## Validation
 
@@ -32,5 +33,4 @@
 
 ## Next work
 
-- Add supported media contracts and provider mapping before enabling media campaigns.
 - Add authenticated template catalog UI and provider synchronization.

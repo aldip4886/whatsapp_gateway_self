@@ -94,6 +94,10 @@ array. Each update writes an immutable `TemplateChange` history row and audit
 event. Campaign preflight rejects templates that are missing, unapproved, use
 a different language, or have a non-exact variable set.
 
+`POST /api/v1/campaigns` accepts normalized `text`, `template`, and `media`
+messages. Template drafts are checked against the approved catalog. Media
+drafts support `image`, `document`, and `video`, and require an HTTPS `url`.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue
