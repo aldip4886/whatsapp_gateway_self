@@ -148,12 +148,20 @@ export class MetaCloudApi implements WhatsAppProvider {
 
   private toProviderPayload(message: ProviderOutboundMessage["message"]): Record<string, unknown> {
     if (message.kind === "text") return { type: "text", text: { body: message.body } };
-    return {
+    if (message.kind === "template") return {
       type: "template",
       template: {
         name: message.templateId,
         language: { code: message.language },
         components: [{ type: "body", parameters: Object.values(message.variables).map((text) => ({ type: "text", text })) }],
+      },
+    };
+    return {
+      type: message.mediaType,
+      [message.mediaType]: {
+        link: message.url,
+        ...(message.caption ? { caption: message.caption } : {}),
+        ...(message.mediaType === "document" && message.fileName ? { filename: message.fileName } : {}),
       },
     };
   }

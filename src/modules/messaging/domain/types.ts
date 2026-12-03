@@ -8,6 +8,13 @@ export type OutboundMessage =
       templateId: string;
       language: string;
       variables: Readonly<Record<string, string>>;
+    }
+  | {
+      kind: "media";
+      mediaType: "image" | "document" | "video";
+      url: string;
+      caption?: string;
+      fileName?: string;
     };
 
 export type DispatchRecipient = {
