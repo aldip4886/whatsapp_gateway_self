@@ -231,6 +231,22 @@ function campaignMessage(value: unknown): OutboundMessage | undefined {
     return { kind: "text", body: message.body };
   }
   if (
+    message.kind === "template"
+    && typeof message.templateId === "string"
+    && typeof message.language === "string"
+    && message.variables !== null
+    && typeof message.variables === "object"
+    && !Array.isArray(message.variables)
+    && Object.values(message.variables).every((item) => typeof item === "string")
+  ) {
+    return {
+      kind: "template",
+      templateId: message.templateId,
+      language: message.language,
+      variables: message.variables as Record<string, string>,
+    };
+  }
+  if (
     message.kind === "media"
     && (message.mediaType === "image" || message.mediaType === "document" || message.mediaType === "video")
     && typeof message.url === "string"
