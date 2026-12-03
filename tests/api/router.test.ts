@@ -74,4 +74,41 @@ describe("v1 API router", () => {
     expect(response.status).toBe(201);
     expect(consentInput).toMatchObject({ status: "OPTED_OUT", scope: "service-updates" });
   });
+
+  it("creates a contact import preview from bounded base64 input", async () => {
+    let previewInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
+      method: "POST",
+      body: JSON.stringify({ fileName: "contacts.csv", contentBase64: Buffer.from("phone\n+628120000001").toString("base64"), mapping: { phone: "phone" } }),
+    }), {
+      ...dependencies(),
+      contactImports: { preview: async (_context: AuthorizationContext, file: unknown, mapping: unknown) => { previewInput = { file, mapping }; return { id: "preview-1", totalRows: 1 }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ id: "preview-1" });
+    expect(previewInput).toMatchObject({ file: { name: "contacts.csv" }, mapping: { phone: "phone" } });
+  });
+
+  it("commits a contact import preview and exposes contact listing and deletion", async () => {
+    const calls: unknown[] = [];
+    const deps = {
+      ...dependencies(),
+      contactImports: { commit: async (_context: AuthorizationContext, previewId: string) => ({ previewId, imported: 1, skipped: 0, errors: 0 }) } as never,
+      contacts: {
+        create: async () => { throw new Error("not expected"); },
+        list: async (_context: AuthorizationContext, query: unknown) => { calls.push({ type: "list", query }); return { contacts: [], total: 0, page: 2, limit: 25 }; },
+        remove: async (_context: AuthorizationContext, contactId: string) => { calls.push({ type: "remove", contactId }); },
+      } as never,
+    };
+
+    const commit = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews/preview-1/commit", { method: "POST" }), deps);
+    const list = await handleApiRequest(new Request("http://localhost/api/v1/contacts?query=Ari&page=2&limit=25"), deps);
+    const remove = await handleApiRequest(new Request("http://localhost/api/v1/contacts/contact-1", { method: "DELETE" }), deps);
+
+    expect(commit.status).toBe(200);
+    expect(list.status).toBe(200);
+    expect(remove.status).toBe(204);
+    expect(calls).toEqual([{ type: "list", query: { query: "Ari", page: 2, limit: 25 } }, { type: "remove", contactId: "contact-1" }]);
+  });
 });

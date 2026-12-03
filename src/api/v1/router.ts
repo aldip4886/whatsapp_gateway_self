@@ -8,6 +8,7 @@ import type { CampaignAnalyticsService } from "../../modules/analytics/applicati
 import type { AnalyticsFilter } from "../../modules/analytics/domain/types.js";
 import type { QueueOperations } from "../../platform/queue-operations.js";
 import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
+import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -23,6 +24,7 @@ export type ApiDependencies = {
   analytics?: CampaignAnalyticsService;
   queueOperations?: QueueOperations;
   consent?: ConsentService;
+  contactImports?: ContactImportService;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -50,6 +52,32 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     const context = await dependencies.authenticator.authenticate(request);
     if (dependencies.rateLimiter && !(await dependencies.rateLimiter.allow(context.userId))) {
       return json({ error: "Rate limit exceeded" }, 429);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/contacts/import/previews" && dependencies.contactImports) {
+      const body = await parseJson(request);
+      if (typeof body.fileName !== "string" || typeof body.contentBase64 !== "string" || !isMapping(body.mapping)) {
+        return json({ error: "fileName, contentBase64, and mapping.phone are required" }, 400);
+      }
+      const preview = await dependencies.contactImports.preview(context, { name: body.fileName, content: decodeBase64(body.contentBase64) }, body.mapping);
+      return json(preview, 201);
+    }
+
+    const importCommitMatch = url.pathname.match(/^\/api\/v1\/contacts\/import\/previews\/([^/]+)\/commit$/);
+    if (request.method === "POST" && importCommitMatch && dependencies.contactImports) {
+      return json(await dependencies.contactImports.commit(context, importCommitMatch[1]!), 200);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/contacts") {
+      const page = paginationValue(url, "page", 1);
+      const limit = paginationValue(url, "limit", 25);
+      return json(await dependencies.contacts.list(context, { ...(url.searchParams.has("query") ? { query: url.searchParams.get("query")! } : {}), page, limit }));
+    }
+
+    const contactMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)$/);
+    if (request.method === "DELETE" && contactMatch) {
+      await dependencies.contacts.remove(context, contactMatch[1]!);
+      return new Response(null, { status: 204 });
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {
@@ -157,4 +185,23 @@ function analyticsFilter(url: URL): AnalyticsFilter {
     ...(fromValue ? { from: new Date(fromValue) } : {}),
     ...(toValue ? { to: new Date(toValue) } : {}),
   };
+}
+
+function isMapping(value: unknown): value is { phone: string; name?: string } {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+    && typeof (value as Record<string, unknown>).phone === "string"
+    && ((value as Record<string, unknown>).name === undefined || typeof (value as Record<string, unknown>).name === "string");
+}
+
+function decodeBase64(value: string): Uint8Array {
+  if (value.length > 7_000_000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error("Invalid base64 import content.");
+  return new Uint8Array(Buffer.from(value, "base64"));
+}
+
+function paginationValue(url: URL, name: string, fallback: number): number {
+  const raw = url.searchParams.get(name);
+  if (raw === null) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value)) throw new Error(`Invalid ${name}.`);
+  return value;
 }

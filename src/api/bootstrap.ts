@@ -28,6 +28,8 @@ import { CampaignAnalyticsService } from "../modules/analytics/application/campa
 import { QueueOperations } from "../platform/queue-operations.js";
 import { PrismaConsentRepository } from "../adapters/database/consent-repository.js";
 import { ConsentService } from "../modules/contacts/application/consent-service.js";
+import { PrismaContactImportRepository } from "../adapters/database/contact-import-repository.js";
+import { ContactImportService } from "../modules/contacts/application/contact-import-service.js";
 
 export type Application = { server: Server; close(): Promise<void> };
 
@@ -70,6 +72,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
   });
   const contactService = new ContactService(new PrismaContactRepository(database), audit);
   const consentService = new ConsentService(new PrismaConsentRepository(database), audit);
+  const contactImportService = new ContactImportService(new PrismaContactImportRepository(database));
   const webhookHandler = new WhatsAppWebhookHttpHandler(
     new WebhookIntake({ events: new PrismaWebhookEventStore(database), queue: webhookQueue }),
     { verifyToken: options.webhookVerifyToken, appSecret: options.webhookAppSecret },
@@ -86,6 +89,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     analytics: new CampaignAnalyticsService(new PrismaCampaignAnalyticsRepository(database)),
     queueOperations: new QueueOperations([queue, webhookQueue]),
     consent: consentService,
+    contactImports: contactImportService,
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },
