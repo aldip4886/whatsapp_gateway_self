@@ -1,5 +1,6 @@
 export type ImportMapping = { phone: string; name?: string };
-export type ImportPreview = { id: string; totalRows: number; validRows?: number; duplicateRows?: number; errorRows?: number };
+export type ImportPreviewRow = { rowNumber: number; status: "VALID" | "DUPLICATE" | "INVALID"; phoneE164?: string; name?: string; errors?: ReadonlyArray<{ code: string; message: string }> };
+export type ImportPreview = { id: string; totalRows: number; validRows?: number; duplicateRows?: number; errorRows?: number; rows?: ReadonlyArray<ImportPreviewRow> };
 
 export async function createPreview(input: { fileName: string; contentBase64: string; mapping: ImportMapping }, fetcher: typeof fetch = fetch): Promise<ImportPreview> {
   const response = await fetcher("/api/v1/contacts/import/previews", {
