@@ -65,4 +65,20 @@ describe("CampaignPreflight", () => {
       code: "CAMPAIGN_APPROVAL_REQUIRED",
     });
   });
+
+  it("rejects an unapproved template before it queues recipients", async () => {
+    const preflight = createHarness({
+      campaigns: {
+        getForDispatch: async () => ({
+          ...campaign,
+          message: { kind: "template" as const, templateId: "welcome_v2", language: "id", variables: { firstName: "Ari" } },
+        }),
+      },
+      templates: { validateForDispatch: async () => { throw new Error("Template is not approved for sending."); } },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({
+      code: "CAMPAIGN_TEMPLATE_INVALID",
+    });
+  });
 });

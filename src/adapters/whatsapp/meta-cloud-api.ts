@@ -152,7 +152,7 @@ export class MetaCloudApi implements WhatsAppProvider {
       type: "template",
       template: {
         name: message.templateId,
-        language: { code: "en_US" },
+        language: { code: message.language },
         components: [{ type: "body", parameters: Object.values(message.variables).map((text) => ({ type: "text", text })) }],
       },
     };

@@ -4,11 +4,13 @@ import type {
   RecipientSnapshotRepository,
   ValidatedCampaign,
 } from "../domain/types.js";
+import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
 export type CampaignPreflightDependencies = {
   campaigns: CampaignRepository;
   recipients: RecipientSnapshotRepository;
   consent: ConsentPolicy;
+  templates?: TemplateDispatchValidator;
 };
 
 export class CampaignPreflightError extends Error {
@@ -18,7 +20,8 @@ export class CampaignPreflightError extends Error {
       | "CAMPAIGN_NOT_DISPATCHABLE"
       | "CAMPAIGN_APPROVAL_REQUIRED"
       | "CAMPAIGN_HAS_NO_RECIPIENTS"
-      | "CAMPAIGN_RECIPIENT_SUPPRESSED",
+      | "CAMPAIGN_RECIPIENT_SUPPRESSED"
+      | "CAMPAIGN_TEMPLATE_INVALID",
     message: string,
   ) {
     super(message);
@@ -55,6 +58,27 @@ export class CampaignPreflight {
         "CAMPAIGN_APPROVAL_REQUIRED",
         "Campaign approval is required above the configured recipient threshold.",
       );
+    }
+
+    if (campaign.message.kind === "template") {
+      if (!this.dependencies.templates) {
+        throw new CampaignPreflightError("CAMPAIGN_TEMPLATE_INVALID", "Template catalog is unavailable.");
+      }
+      try {
+        const template = await this.dependencies.templates.validateForDispatch({
+          organizationId: campaign.organizationId,
+          templateId: campaign.message.templateId,
+          variables: campaign.message.variables,
+        });
+        if (template.language !== campaign.message.language) {
+          throw new Error("Campaign template language does not match the approved template.");
+        }
+      } catch (error) {
+        throw new CampaignPreflightError(
+          "CAMPAIGN_TEMPLATE_INVALID",
+          error instanceof Error ? error.message : "Campaign template is invalid.",
+        );
+      }
     }
 
     for (const recipient of recipients) {

@@ -33,7 +33,7 @@ const command: DispatchCommand = {
   senderId: "sender-1",
   approvalThreshold: 1_000,
   approved: true,
-  message: { kind: "template", templateId: "welcome", variables: { name: "Ari" } },
+  message: { kind: "template", templateId: "welcome", language: "id", variables: { name: "Ari" } },
   recipients: [
     { recipientSnapshotId: "campaign-recipient-1", recipientId: "contact-1", phoneE164: "+628120000001" },
     { recipientSnapshotId: "campaign-recipient-2", recipientId: "contact-2", phoneE164: "+628120000002" },

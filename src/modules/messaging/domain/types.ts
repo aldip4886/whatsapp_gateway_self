@@ -6,6 +6,7 @@ export type OutboundMessage =
   | {
       kind: "template";
       templateId: string;
+      language: string;
       variables: Readonly<Record<string, string>>;
     };
 
