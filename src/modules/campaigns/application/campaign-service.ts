@@ -6,12 +6,13 @@ import { CampaignControls, type CampaignStateStore } from "./campaign-controls.j
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { CampaignState } from "../domain/types.js";
 import { CampaignAuthoringService, type CampaignDraftInput, type CampaignDraftRepository } from "./campaign-authoring.js";
+import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
 export type CampaignServiceDependencies = {
   preflight: CampaignPreflightDependencies;
   dispatch: CampaignDispatchDependencies;
   controls?: { store: CampaignStateStore; audit: AuditWriter };
-  authoring?: { repository: CampaignDraftRepository; audit: AuditWriter; approvalThreshold?: number; activeSenderId?: string };
+  authoring?: { repository: CampaignDraftRepository; audit: AuditWriter; approvalThreshold?: number; activeSenderId?: string; templates?: TemplateDispatchValidator };
 };
 
 export class CampaignService {
@@ -29,6 +30,7 @@ export class CampaignService {
       dependencies.authoring.audit,
       dependencies.authoring.approvalThreshold,
       dependencies.authoring.activeSenderId,
+      dependencies.authoring.templates,
     );
   }
 

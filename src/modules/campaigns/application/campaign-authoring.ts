@@ -1,6 +1,7 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { OutboundMessage } from "../../messaging/domain/types.js";
+import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
 export type CampaignDraftInput = {
   name: string;
@@ -29,6 +30,7 @@ export class CampaignAuthoringService {
     private readonly audit: AuditWriter,
     private readonly approvalThreshold = 1_000,
     private readonly activeSenderId?: string,
+    private readonly templates?: TemplateDispatchValidator,
   ) {}
 
   async createDraft(context: AuthorizationContext, input: CampaignDraftInput): Promise<CampaignDraft> {
@@ -53,7 +55,15 @@ export class CampaignAuthoringService {
       if (input.message.fileName?.trim() === "") throw new Error("Media file name cannot be blank when provided.");
     }
     if (input.message.kind === "template") {
-      throw new Error("Template campaigns must be created from an approved template catalog entry.");
+      if (!this.templates) throw new Error("Template catalog is unavailable.");
+      const template = await this.templates.validateForDispatch({
+        organizationId: context.organizationId,
+        templateId: input.message.templateId,
+        variables: input.message.variables,
+      });
+      if (template.language !== input.message.language) {
+        throw new Error("Campaign template language does not match the approved template.");
+      }
     }
     if (input.contactIds.length === 0 || input.contactIds.length > 10_000) {
       throw new Error("Campaign audience must contain between 1 and 10,000 contacts.");

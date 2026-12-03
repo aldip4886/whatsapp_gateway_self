@@ -72,6 +72,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
       audit,
       ...(options.campaignApprovalThreshold === undefined ? {} : { approvalThreshold: options.campaignApprovalThreshold }),
       ...(options.activeSenderId === undefined ? {} : { activeSenderId: options.activeSenderId }),
+      templates,
     },
   });
   const contactService = new ContactService(new PrismaContactRepository(database), audit);
