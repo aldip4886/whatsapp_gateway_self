@@ -17,6 +17,7 @@
 - Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
 - Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
 - `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. Delayed job execution remains in issue #6.
+- `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
 
 ## Validation
 
@@ -35,3 +36,4 @@
 ## Next work
 
 - Add authenticated template catalog UI and provider synchronization.
+- Link preview bodies to synchronized provider template content.

@@ -102,6 +102,10 @@ Schedule a draft with `POST /api/v1/campaigns/:id/schedule` and a future ISO
 `scheduledAt` timestamp. This records the schedule and moves the campaign to
 `SCHEDULED`; durable delayed execution is handled by the dispatch worker.
 
+Preview a personalized template body with `POST /api/v1/campaigns/preview`.
+It accepts `body` plus string `variables`, returns `rendered`, and lists each
+unresolved placeholder once in `missingVariables`.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue
