@@ -98,6 +98,10 @@ a different language, or have a non-exact variable set.
 messages. Template drafts are checked against the approved catalog. Media
 drafts support `image`, `document`, and `video`, and require an HTTPS `url`.
 
+Schedule a draft with `POST /api/v1/campaigns/:id/schedule` and a future ISO
+`scheduledAt` timestamp. This records the schedule and moves the campaign to
+`SCHEDULED`; durable delayed execution is handled by the dispatch worker.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue

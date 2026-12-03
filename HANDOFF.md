@@ -16,6 +16,7 @@
 - Public contact routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
 - Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
 - Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
+- `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. Delayed job execution remains in issue #6.
 
 ## Validation
 
@@ -29,7 +30,7 @@
 
 - `cd apps/web; npm run build` passes.
 - Re-run validation after deploy preparation.
-- Apply migrations `0008_contact_imports` and `0009_message_templates` only through the coordinated deployment process.
+- Apply migrations `0008_contact_imports`, `0009_message_templates`, and `0010_campaign_schedule` only through the coordinated deployment process.
 
 ## Next work
 
