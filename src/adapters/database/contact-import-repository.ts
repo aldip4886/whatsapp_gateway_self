@@ -5,7 +5,7 @@ export class PrismaContactImportRepository implements ContactImportRepository {
   constructor(private readonly database: DatabaseClient) {}
 
   async findActivePhones(organizationId: string, phones: ReadonlySet<string>): Promise<ReadonlySet<string>> {
-    const contacts = await this.database.contact.findMany({ where: { organizationId, phoneE164: { in: [...phones] } }, select: { phoneE164: true } });
+    const contacts = await this.database.contact.findMany({ where: { organizationId, phoneE164: { in: [...phones] }, deletedAt: null }, select: { phoneE164: true } });
     return new Set(contacts.map((contact) => contact.phoneE164));
   }
 
@@ -37,7 +37,18 @@ export class PrismaContactImportRepository implements ContactImportRepository {
   }
 
   async createMany(organizationId: string, contacts: ReadonlyArray<{ phoneE164: string; name?: string }>): Promise<void> {
-    await this.database.contact.createMany({ data: contacts.map((contact) => ({ organizationId, phoneE164: contact.phoneE164 })), skipDuplicates: true });
+    await this.database.$transaction(async (database) => {
+      for (const contact of contacts) {
+        await database.contact.updateMany({
+          where: { organizationId, phoneE164: contact.phoneE164, deletedAt: { not: null } },
+          data: { deletedAt: null, ...(contact.name === undefined ? {} : { name: contact.name }) },
+        });
+      }
+      await database.contact.createMany({
+        data: contacts.map((contact) => ({ organizationId, phoneE164: contact.phoneE164, ...(contact.name === undefined ? {} : { name: contact.name }) })),
+        skipDuplicates: true,
+      });
+    });
   }
 
   async markCommitted(organizationId: string, previewId: string): Promise<void> {

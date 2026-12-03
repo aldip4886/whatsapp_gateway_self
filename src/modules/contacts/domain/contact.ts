@@ -13,9 +13,23 @@ export type ContactInput = {
   name?: string;
 };
 
+export type ContactListQuery = {
+  organizationId: string;
+  query?: string;
+  page: number;
+  limit: number;
+};
+
+export type ContactListResult = {
+  contacts: ReadonlyArray<Contact>;
+  total: number;
+};
+
 export interface ContactRepository {
   create(input: ContactInput & { phoneE164: string }): Promise<Contact>;
   findByPhone(organizationId: string, phoneE164: string): Promise<Contact | null>;
+  list(query: ContactListQuery): Promise<ContactListResult>;
+  remove(organizationId: string, contactId: string): Promise<void>;
 }
 
 export class ContactValidationError extends Error {

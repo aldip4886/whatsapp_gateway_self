@@ -1,5 +1,9 @@
 CREATE TYPE "ContactImportStatus" AS ENUM ('PENDING', 'COMMITTED');
 
+ALTER TABLE "Contact" ADD COLUMN "name" TEXT;
+ALTER TABLE "Contact" ADD COLUMN "deletedAt" TIMESTAMP(3);
+CREATE INDEX "Contact_organizationId_deletedAt_createdAt_idx" ON "Contact"("organizationId", "deletedAt", "createdAt");
+
 CREATE TABLE "ContactImport" (
   "id" UUID NOT NULL,
   "organizationId" UUID NOT NULL,
