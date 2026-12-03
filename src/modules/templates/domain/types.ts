@@ -11,6 +11,20 @@ export type ApprovedTemplate = {
   variables: readonly string[];
 };
 
+export type TemplateCatalogInput = {
+  organizationId: string;
+  providerTemplateId: string;
+  name: string;
+  language: string;
+  category: TemplateCategory;
+  status: TemplateStatus;
+  variables: readonly string[];
+};
+
 export interface TemplateRepository {
   findByProviderId(organizationId: string, providerTemplateId: string): Promise<ApprovedTemplate | null>;
+}
+
+export interface TemplateManagementRepository extends TemplateRepository {
+  upsert(input: TemplateCatalogInput): Promise<ApprovedTemplate>;
 }

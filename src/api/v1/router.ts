@@ -9,6 +9,8 @@ import type { AnalyticsFilter } from "../../modules/analytics/domain/types.js";
 import type { QueueOperations } from "../../platform/queue-operations.js";
 import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
+import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
+import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -25,6 +27,7 @@ export type ApiDependencies = {
   queueOperations?: QueueOperations;
   consent?: ConsentService;
   contactImports?: ContactImportService;
+  templates?: Pick<TemplateCatalog, "upsertAuthorized">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -96,6 +99,23 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/queues" && dependencies.queueOperations) {
       return json({ queues: await dependencies.queueOperations.snapshot(context) });
+    }
+
+    const templateMatch = url.pathname.match(/^\/api\/v1\/templates\/([^/]+)$/);
+    if (request.method === "PUT" && templateMatch && dependencies.templates) {
+      const body = await parseJson(request);
+      if (!isTemplateUpdate(body)) {
+        return json({ error: "name, language, category, status, and string variables are required" }, 400);
+      }
+      const template = await dependencies.templates.upsertAuthorized(context, {
+        providerTemplateId: decodeURIComponent(templateMatch[1]!),
+        name: body.name,
+        language: body.language,
+        category: body.category,
+        status: body.status,
+        variables: body.variables,
+      });
+      return json(template, 200);
     }
 
     const consentMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/consent$/);
@@ -191,6 +211,17 @@ function isMapping(value: unknown): value is { phone: string; name?: string } {
   return !!value && typeof value === "object" && !Array.isArray(value)
     && typeof (value as Record<string, unknown>).phone === "string"
     && ((value as Record<string, unknown>).name === undefined || typeof (value as Record<string, unknown>).name === "string");
+}
+
+function isTemplateUpdate(value: Record<string, unknown>): value is {
+  name: string; language: string; category: TemplateCategory; status: TemplateStatus; variables: string[];
+} {
+  return typeof value.name === "string"
+    && typeof value.language === "string"
+    && (value.category === "AUTHENTICATION" || value.category === "MARKETING" || value.category === "UTILITY")
+    && (value.status === "APPROVED" || value.status === "PENDING" || value.status === "REJECTED" || value.status === "PAUSED")
+    && Array.isArray(value.variables)
+    && value.variables.every((item) => typeof item === "string");
 }
 
 function decodeBase64(value: string): Uint8Array {

@@ -53,7 +53,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
   const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
   const consent = new PrismaConsentPolicy(database);
   const audit = new PrismaAuditWriter(database);
-  const templates = new TemplateCatalog(new PrismaTemplateRepository(database));
+  const templates = new TemplateCatalog(new PrismaTemplateRepository(database), audit);
   const campaignService = new CampaignService({
     preflight: {
       campaigns: new PrismaCampaignRepository(database),
@@ -94,6 +94,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     queueOperations: new QueueOperations([queue, webhookQueue]),
     consent: consentService,
     contactImports: contactImportService,
+    templates,
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },
