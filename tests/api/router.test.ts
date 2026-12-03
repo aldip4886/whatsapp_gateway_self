@@ -94,6 +94,27 @@ describe("v1 API router", () => {
     expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"] });
   });
 
+  it("creates a media campaign draft through the API", async () => {
+    let draftInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Terms update",
+        senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        contactIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+        message: { kind: "media", mediaType: "document", url: "https://cdn.example.test/terms.pdf", fileName: "terms.pdf" },
+      }),
+    }), {
+      ...dependencies(),
+      campaigns: {
+        createDraft: async (_context: AuthorizationContext, input: unknown) => { draftInput = input; return { id: "campaign-1" }; },
+      } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(draftInput).toMatchObject({ message: { kind: "media", mediaType: "document" } });
+  });
+
   it("creates a contact import preview from bounded base64 input", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
