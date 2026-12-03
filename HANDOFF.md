@@ -2,31 +2,32 @@
 
 ## Current status
 
-- Completed GitHub issue #2: platform foundation authentication and RBAC.
-- Added durable, cookie-based admin-session authentication alongside existing Bearer API keys for machine integrations.
-- Added explicit organization, WhatsApp Business Account (WABA), and sender records to the Prisma domain model.
+- Issue #3 contact import, consent suppression, contact search, and HTTP APIs are implemented on `feat/contact-import-consent`.
+- Branch tip: `339798a fix: harden contact import recovery`.
+- The branch contains Tasks 1–8 from `docs/superpowers/plans/2026-12-02-contact-import-consent.md`.
 
 ## Implementation notes
 
-- `RequestAuthenticatorChain` gives a `wgw_session` cookie precedence; requests without that cookie use the existing Bearer API-key authenticator.
-- Session tokens are stored only as SHA-256 hashes. Expired or revoked sessions are rejected.
-- Migration `0004_platform_auth_context` creates `Organization`, `WhatsAppBusinessAccount`, `Sender`, and `AdminSession` tables with referential constraints.
-- Session records are provisioned by trusted administrative/auth flows; a user-management or login endpoint is not part of this ticket.
+- Import accepts CSV/XLSX, normalizes E.164 numbers, previews row outcomes, rejects formulas, and uses the first visible XLSX sheet.
+- Imports preserve consent history, recheck suppression at dispatch, and restore an explicitly re-imported soft-deleted contact.
+- Preview and commit routes require `contact:write`; list requires `contact:read`.
+- Commit claims and persists a preview in one database transaction. Preview and commit both write audit events.
+- Public routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
 
 ## Validation
 
 - `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_gateway npm run db:validate`
 - `npm run db:generate`
 - `npm run typecheck`
-- `npm test` (25 files, 61 tests)
+- `npm test` — 35 files, 102 tests pass.
+- `docker compose config --quiet` passes with a temporary ignored `.env` copied from `.env.example`.
 
-## Post-rebase validation
+## Before merge
 
-- After rebasing onto `3a79918`, `prisma validate` and Prisma client generation pass.
-- The combined branch currently has pre-existing failures from the newly fetched campaign-workflow changes: `npm run typecheck` reports adapter/provider contract mismatches, and `tests/platform/config.test.ts` expects the pre-existing config shape without `campaignApprovalThreshold`.
-- These failures are outside the session-authentication commit and need resolution before the next release validation.
+- Rebase `feat/contact-import-consent` onto current `main`.
+- Re-run the validation commands above after rebase.
+- Apply migration `0008_contact_imports` only through the coordinated deployment process.
 
 ## Next work
 
-- Continue with GitHub issue #3: contact import normalization and consent suppression.
-- Before applying the new migration to a shared environment, ensure its schema migration process is coordinated with existing database deployments.
+- Build the admin frontend needed for a browser-based contact-import preview. The current delivery exposes only backend APIs.
