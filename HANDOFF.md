@@ -2,9 +2,10 @@
 
 ## Current status
 
-- Issue #3 contact import, consent suppression, contact search, and HTTP APIs are implemented on `feat/contact-import-consent`.
-- Branch includes an initial Next.js admin UI for contact import preview and commit.
-- The branch contains Tasks 1–8 from `docs/superpowers/plans/2026-12-02-contact-import-consent.md`.
+- Contact import, consent suppression, contact search, and HTTP APIs are merged to `main`.
+- `apps/web` includes an initial admin UI for contact import preview and commit.
+- The contact-import plan is complete through Task 8: `docs/superpowers/plans/2026-12-02-contact-import-consent.md`.
+- Issue #4 has a persisted template catalog, version history, audited management route, dispatch-time approval and variable validation, and language-aware Meta template payloads.
 
 ## Implementation notes
 
@@ -12,23 +13,24 @@
 - Imports preserve consent history, recheck suppression at dispatch, and restore an explicitly re-imported soft-deleted contact.
 - Preview and commit routes require `contact:write`; list requires `contact:read`.
 - Commit claims and persists a preview in one database transaction. Preview and commit both write audit events.
-- Public routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
+- Public contact routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
+- Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
 
 ## Validation
 
 - `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_gateway npm run db:validate`
 - `npm run db:generate`
 - `npm run typecheck`
-- `npm test` — 35 files, 102 tests pass.
-- `docker compose config --quiet` passes with a temporary ignored `.env` copied from `.env.example`.
+- `npm test`
+- `docker compose config --quiet` with temporary ignored `.env` copied from `.env.example`.
 
-## Before merge
+## Deployment notes
 
 - `cd apps/web; npm run build` passes.
-- Rebase `feat/contact-import-consent` onto current `main`.
-- Re-run the validation commands above after rebase.
-- Apply migration `0008_contact_imports` only through the coordinated deployment process.
+- Re-run validation after deploy preparation.
+- Apply migrations `0008_contact_imports` and `0009_message_templates` only through the coordinated deployment process.
 
 ## Next work
 
-- Configure a same-origin `/api/v1` proxy for `apps/web` deployment.
+- Add supported media contracts and provider mapping before enabling media campaigns.
+- Add authenticated template catalog UI and provider synchronization.

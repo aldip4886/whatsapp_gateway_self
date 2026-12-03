@@ -84,6 +84,16 @@ authenticated session cookie. Set `API_ORIGIN` to the API origin for deployment.
 It supports CSV/XLSX selection, explicit phone/name mapping, bounded row
 preview, and retry-safe commit using the returned preview ID.
 
+## Template catalog API
+
+Campaign managers can upsert a provider template at
+`PUT /api/v1/templates/:providerTemplateId`. The JSON body requires `name`,
+`language`, `category` (`AUTHENTICATION`, `MARKETING`, or `UTILITY`), `status`
+(`APPROVED`, `PENDING`, `REJECTED`, or `PAUSED`), and a string `variables`
+array. Each update writes an immutable `TemplateChange` history row and audit
+event. Campaign preflight rejects templates that are missing, unapproved, use
+a different language, or have a non-exact variable set.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue
