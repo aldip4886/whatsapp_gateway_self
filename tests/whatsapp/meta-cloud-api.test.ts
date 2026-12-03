@@ -32,6 +32,22 @@ describe("MetaCloudApi", () => {
     })).resolves.toEqual({ providerMessageId: "wamid.template" });
   });
 
+  it("maps normalized document media without leaking provider fields", async () => {
+    const transport = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        type: "document",
+        document: { link: "https://cdn.example.test/terms.pdf", caption: "Terms", filename: "terms.pdf" },
+      });
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.document" }] }), { status: 200 });
+    });
+
+    await expect(new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport }).send({
+      senderPhoneId: "phone-1",
+      recipientPhoneE164: "+628120000001",
+      message: { kind: "media", mediaType: "document", url: "https://cdn.example.test/terms.pdf", caption: "Terms", fileName: "terms.pdf" },
+    })).resolves.toEqual({ providerMessageId: "wamid.document" });
+  });
+
   it("normalizes provider status payloads", () => {
     const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0" });
     expect(provider.normalizeStatus({ entry: [{ changes: [{ value: { statuses: [{ id: "wamid.1", status: "delivered", timestamp: "1700000000" }] } }] }] })).toMatchObject([
