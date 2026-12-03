@@ -34,6 +34,16 @@ describe("v1 API router", () => {
     expect(scheduled).toEqual({ campaignId: "campaign-1", scheduledAt: new Date("2026-12-05T10:00:00.000Z") });
   });
 
+  it("renders a personalized campaign preview and reports missing variables", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/preview", {
+      method: "POST",
+      body: JSON.stringify({ body: "Halo {{firstName}}, {{code}}.", variables: { firstName: "Ari" } }),
+    }), dependencies());
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ rendered: "Halo Ari, {{code}}.", missingVariables: ["code"] });
+  });
+
   it("creates a contact and validates the request body", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts", { method: "POST", body: JSON.stringify({ phone: "+628120000001" }) }), dependencies());
     expect(response.status).toBe(201);
