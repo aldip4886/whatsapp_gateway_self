@@ -56,6 +56,11 @@ export class CampaignService {
     await this.controls.approveAuthorized(context, campaignId);
   }
 
+  async scheduleCampaign(context: AuthorizationContext, campaignId: string, scheduledAt: Date): Promise<void> {
+    if (!this.controls) throw new Error("Campaign controls are unavailable.");
+    await this.controls.scheduleAuthorized(context, campaignId, scheduledAt);
+  }
+
   async createDraft(context: AuthorizationContext, input: CampaignDraftInput) {
     if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
     return this.authoring.createDraft(context, input);

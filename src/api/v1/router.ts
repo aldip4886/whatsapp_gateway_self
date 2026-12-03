@@ -141,6 +141,17 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(result, 202);
     }
 
+    const scheduleMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/schedule$/);
+    if (request.method === "POST" && scheduleMatch) {
+      const body = await parseJson(request);
+      const scheduledAt = typeof body.scheduledAt === "string" ? new Date(body.scheduledAt) : undefined;
+      if (!scheduledAt || !Number.isFinite(scheduledAt.getTime())) {
+        return json({ error: "scheduledAt must be a valid ISO timestamp" }, 400);
+      }
+      await dependencies.campaigns.scheduleCampaign(context, scheduleMatch[1]!, scheduledAt);
+      return json({ campaignId: scheduleMatch[1], scheduledAt: scheduledAt.toISOString() }, 202);
+    }
+
     const approvalMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/approve$/);
     if (request.method === "POST" && approvalMatch) {
       await dependencies.campaigns.approveCampaign(context, approvalMatch[1]!);
@@ -191,7 +202,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     if (message.startsWith("Authentication")) return json({ error: message }, 401);
     if (message.startsWith("Permission denied")) return json({ error: message }, 403);
     if (message.includes("not found") || message.includes("authorized organization")) return json({ error: message }, 404);
-    if (message.includes("Invalid") || message.includes("required") || message.includes("E.164")) return json({ error: message }, 400);
+    if (message.includes("Invalid") || message.includes("required") || message.includes("E.164") || message.includes("future")) return json({ error: message }, 400);
     return json({ error: message }, 422);
   }
 }
