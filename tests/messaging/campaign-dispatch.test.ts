@@ -63,6 +63,15 @@ describe("CampaignDispatch", () => {
     expect(harness.jobs.map((job) => job.recipientId)).toEqual(["contact-1"]);
   });
 
+  it("suppresses a snapshotted recipient when consent changes before dispatch", async () => {
+    const harness = createHarness({
+      eligibility: { isSuppressed: async ({ recipientId }) => recipientId === "contact-2" },
+    });
+
+    await expect(harness.dispatch.dispatch(command)).resolves.toEqual({ campaignId: "campaign-1", queued: 1, suppressed: 1 });
+    expect(harness.jobs.map((job) => job.recipientId)).toEqual(["contact-1"]);
+  });
+
   it("requires approval above the configured threshold", async () => {
     const harness = createHarness();
 

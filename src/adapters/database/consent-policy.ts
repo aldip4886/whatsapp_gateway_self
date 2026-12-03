@@ -11,7 +11,7 @@ export class PrismaConsentPolicy implements ConsentPolicy {
         organizationId: input.organizationId,
         senderId: input.senderId,
       },
-      orderBy: { recordedAt: "desc" },
+      orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
     });
 
     if (!latest || latest.status === "OPTED_OUT") return { eligible: false, reason: latest ? "SUPPRESSED" : "NO_CONSENT" };
