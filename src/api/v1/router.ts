@@ -11,6 +11,7 @@ import type { ConsentService } from "../../modules/contacts/application/consent-
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
+import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -163,14 +164,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
         return json({ error: "name, senderId, and contactIds are required" }, 400);
       }
       if (!body.contactIds.every((id) => typeof id === "string")) return json({ error: "contactIds must be strings" }, 400);
-      if (!body.message || typeof body.message !== "object" || Array.isArray(body.message)) return json({ error: "message is required" }, 400);
-      const message = body.message as Record<string, unknown>;
-      if (message.kind !== "text" || typeof message.body !== "string") return json({ error: "Only text messages are currently supported for draft campaigns" }, 400);
+      const message = campaignMessage(body.message);
+      if (!message) return json({ error: "message must be text or supported media" }, 400);
       const draft = await dependencies.campaigns.createDraft(context, {
         name: body.name,
         senderId: body.senderId,
         contactIds: body.contactIds as string[],
-        message: { kind: "text", body: message.body },
+        message,
       });
       return json(draft, 201);
     }
@@ -222,6 +222,30 @@ function isTemplateUpdate(value: Record<string, unknown>): value is {
     && (value.status === "APPROVED" || value.status === "PENDING" || value.status === "REJECTED" || value.status === "PAUSED")
     && Array.isArray(value.variables)
     && value.variables.every((item) => typeof item === "string");
+}
+
+function campaignMessage(value: unknown): OutboundMessage | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const message = value as Record<string, unknown>;
+  if (message.kind === "text" && typeof message.body === "string") {
+    return { kind: "text", body: message.body };
+  }
+  if (
+    message.kind === "media"
+    && (message.mediaType === "image" || message.mediaType === "document" || message.mediaType === "video")
+    && typeof message.url === "string"
+    && (message.caption === undefined || typeof message.caption === "string")
+    && (message.fileName === undefined || typeof message.fileName === "string")
+  ) {
+    return {
+      kind: "media",
+      mediaType: message.mediaType,
+      url: message.url,
+      ...(typeof message.caption === "string" ? { caption: message.caption } : {}),
+      ...(typeof message.fileName === "string" ? { fileName: message.fileName } : {}),
+    };
+  }
+  return undefined;
 }
 
 function decodeBase64(value: string): Uint8Array {
