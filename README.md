@@ -53,6 +53,22 @@ For host-based development, start only infrastructure with
 `npm run db:generate`, apply migrations with `npm run db:migrate`, then run the
 API and worker separately with `npm run start:api` and `npm run start:worker`.
 
+## Contact import API
+
+Create a preview before persisting contacts. `POST /api/v1/contacts/import/previews`
+requires `contact:write` and accepts JSON with `fileName`, `contentBase64`, and
+`mapping`. `mapping.phone` is required; `mapping.name` is optional. Supported
+files are CSV and XLSX. The base64 payload is limited to approximately 5 MB of
+decoded input. The response reports valid, duplicate, and invalid rows without
+storing the uploaded binary.
+
+Commit a preview with `POST /api/v1/contacts/import/previews/:id/commit`.
+Only valid, non-duplicate rows persist. Retrying a commit is safe and returns
+the same counts. Retrieve active contacts through `GET /api/v1/contacts` with
+optional `query`, `page`, and `limit`; delete a contact with
+`DELETE /api/v1/contacts/:id`. Deleted identities are retained and restored
+when explicitly re-imported.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue

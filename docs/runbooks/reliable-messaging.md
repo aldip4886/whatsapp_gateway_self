@@ -12,6 +12,27 @@
 Run `docker compose up -d postgres redis`. The default local connection values
 match `.env.example`; replace them before sharing the environment or deploying.
 
+## Contact imports and consent
+
+Import through `POST /api/v1/contacts/import/previews` before committing any
+contacts. Send `fileName`, base64-encoded CSV or XLSX content, and a mapping
+object with `phone` plus optional `name`. Preview results contain per-row
+validation errors and exact-number duplicates. The service stores normalized
+row data and reports only; it never stores the source file or evaluates XLSX
+formulas.
+
+Commit a reviewed preview with `POST /api/v1/contacts/import/previews/:id/commit`.
+Valid non-duplicates persist in batches of 500. Commit retries are safe. If a
+preview remains `PENDING` after a client or network failure, retry its commit
+endpoint with the same preview ID. Do not create a second preview unless the
+source data changed.
+
+Record opt-in or opt-out history through
+`POST /api/v1/contacts/:id/consent`. Include sender ID, status, source, and
+scope. Consent records are append-only. Dispatch uses the latest event for the
+organization, sender, and contact; an opt-out suppresses a recipient even when
+that recipient already exists in a campaign snapshot.
+
 ## Create a campaign draft
 
 `POST /api/v1/campaigns` accepts an authenticated `campaign:write` caller and

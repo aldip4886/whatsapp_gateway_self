@@ -111,4 +111,24 @@ describe("v1 API router", () => {
     expect(remove.status).toBe(204);
     expect(calls).toEqual([{ type: "list", query: { query: "Ari", page: 2, limit: 25 } }, { type: "remove", contactId: "contact-1" }]);
   });
+
+  it("rejects malformed import payloads and returns the same result when commit is retried", async () => {
+    let commits = 0;
+    const deps = {
+      ...dependencies(),
+      contactImports: {
+        preview: async () => ({ id: "preview-1" }),
+        commit: async (_context: AuthorizationContext, previewId: string) => { commits += 1; return { previewId, imported: 1, skipped: 0, errors: 0 }; },
+      } as never,
+    };
+    const invalid = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
+      method: "POST", body: JSON.stringify({ fileName: "contacts.csv", contentBase64: "not base64!", mapping: { phone: "phone" } }),
+    }), deps);
+    const first = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews/preview-1/commit", { method: "POST" }), deps);
+    const retry = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews/preview-1/commit", { method: "POST" }), deps);
+
+    expect(invalid.status).toBe(400);
+    await expect(first.json()).resolves.toEqual(await retry.json());
+    expect(commits).toBe(2);
+  });
 });
