@@ -75,6 +75,25 @@ describe("v1 API router", () => {
     expect(consentInput).toMatchObject({ status: "OPTED_OUT", scope: "service-updates" });
   });
 
+  it("updates a template catalog entry through an authorized route", async () => {
+    let catalogInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/welcome_v2", {
+      method: "PUT",
+      body: JSON.stringify({ name: "Welcome", language: "id", category: "UTILITY", status: "PENDING", variables: ["firstName"] }),
+    }), {
+      ...dependencies(),
+      templates: {
+        upsertAuthorized: async (_context: AuthorizationContext, input: unknown) => {
+          catalogInput = input;
+          return { id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", ...input as object };
+        },
+      } as never,
+    });
+
+    expect(response.status).toBe(200);
+    expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"] });
+  });
+
   it("creates a contact import preview from bounded base64 input", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
