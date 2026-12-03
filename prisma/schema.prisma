@@ -153,6 +153,7 @@ model Campaign {
   state            CampaignState  @default(DRAFT)
   approved         Boolean        @default(false)
   approvalThreshold Int           @default(1000)
+  scheduledAt       DateTime?
   queuedRecipientCount Int         @default(0)
   message          Json
   createdAt        DateTime       @default(now())

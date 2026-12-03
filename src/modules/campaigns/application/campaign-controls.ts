@@ -18,6 +18,7 @@ export interface CampaignStateStore {
   transition(campaignId: string, from: CampaignState, to: CampaignState): Promise<void>;
   startAfterDispatch?(campaignId: string, queuedRecipientCount: number): Promise<CampaignState | null>;
   approve?(campaignId: string, organizationId: string): Promise<boolean>;
+  schedule?(campaignId: string, organizationId: string, scheduledAt: Date): Promise<boolean>;
 }
 
 export class CampaignControlError extends Error {
@@ -68,6 +69,29 @@ export class CampaignControls {
         payload: { campaignId, approvedBy: context.userId },
       });
     }
+  }
+
+  async scheduleAuthorized(context: AuthorizationContext, campaignId: string, scheduledAt: Date, now = new Date()): Promise<void> {
+    requirePermission(context, "campaign:write");
+    if (!Number.isFinite(scheduledAt.getTime()) || scheduledAt <= now) {
+      throw new Error("Campaign schedule time must be in the future.");
+    }
+    const campaign = await this.store.get(campaignId);
+    if (!campaign || campaign.organizationId !== context.organizationId) {
+      throw new CampaignControlError("CAMPAIGN_NOT_FOUND", "Campaign was not found.");
+    }
+    if (campaign.state !== "DRAFT") {
+      throw new CampaignControlError("INVALID_CAMPAIGN_TRANSITION", `Cannot schedule campaign from ${campaign.state}.`);
+    }
+    if (!this.store.schedule) throw new Error("Campaign scheduling is unavailable.");
+    if (!(await this.store.schedule(campaignId, context.organizationId, scheduledAt))) {
+      throw new Error("Campaign state changed concurrently; reload and retry.");
+    }
+    await this.audit.record({
+      organizationId: context.organizationId,
+      type: "campaign.scheduled",
+      payload: { campaignId, scheduledAt: scheduledAt.toISOString(), scheduledBy: context.userId },
+    });
   }
 
   async startAfterDispatch(campaignId: string, organizationId: string, queuedRecipientCount: number): Promise<void> {

@@ -49,4 +49,12 @@ export class PrismaCampaignStateStore implements CampaignStateStore {
     if (latest?.approved) return false;
     throw new Error("Campaign approval changed concurrently; reload and retry.");
   }
+
+  async schedule(campaignId: string, organizationId: string, scheduledAt: Date): Promise<boolean> {
+    const result = await this.database.campaign.updateMany({
+      where: { id: campaignId, organizationId, state: "DRAFT" },
+      data: { state: "SCHEDULED", scheduledAt },
+    });
+    return result.count === 1;
+  }
 }
