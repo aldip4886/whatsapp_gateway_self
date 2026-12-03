@@ -39,4 +39,23 @@ describe("CampaignAuthoringService", () => {
       message: { kind: "media", mediaType: "document", url: "http://cdn.example.test/terms.pdf" },
     })).rejects.toThrow("HTTPS media URL");
   });
+
+  it("accepts a template only after catalog validation", async () => {
+    let created: unknown;
+    const service = new CampaignAuthoringService(
+      { createDraft: async (input) => { created = input; return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; } },
+      { record: async () => {} },
+      1_000,
+      senderId,
+      { validateForDispatch: async () => ({ id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["firstName"] }) },
+    );
+
+    await expect(service.createDraft(context, {
+      name: "Welcome",
+      senderId,
+      contactIds: [contactId],
+      message: { kind: "template", templateId: "welcome_v2", language: "id", variables: { firstName: "Ari" } },
+    })).resolves.toMatchObject({ id: "campaign-1" });
+    expect(created).toMatchObject({ message: { kind: "template", templateId: "welcome_v2" } });
+  });
 });
