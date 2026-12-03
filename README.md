@@ -79,8 +79,8 @@ npm install
 npm run dev
 ```
 
-The UI calls `/api/v1` with the authenticated session cookie. Configure a
-same-origin proxy or serve it behind the API domain before production use.
+The UI proxies `/api/v1` to `http://localhost:3000` and forwards the
+authenticated session cookie. Set `API_ORIGIN` to the API origin for deployment.
 It supports CSV/XLSX selection, explicit phone/name mapping, bounded row
 preview, and retry-safe commit using the returned preview ID.
 
