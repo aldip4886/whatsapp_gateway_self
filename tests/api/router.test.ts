@@ -115,6 +115,25 @@ describe("v1 API router", () => {
     expect(draftInput).toMatchObject({ message: { kind: "media", mediaType: "document" } });
   });
 
+  it("creates an approved template campaign draft through the API", async () => {
+    let draftInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Welcome",
+        senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        contactIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+        message: { kind: "template", templateId: "welcome_v2", language: "id", variables: { firstName: "Ari" } },
+      }),
+    }), {
+      ...dependencies(),
+      campaigns: { createDraft: async (_context: AuthorizationContext, input: unknown) => { draftInput = input; return { id: "campaign-1" }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(draftInput).toMatchObject({ message: { kind: "template", templateId: "welcome_v2", variables: { firstName: "Ari" } } });
+  });
+
   it("creates a contact import preview from bounded base64 input", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
