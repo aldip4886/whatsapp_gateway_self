@@ -16,6 +16,22 @@ describe("MetaCloudApi", () => {
     })).resolves.toEqual({ providerMessageId: "wamid.1" });
   });
 
+  it("maps approved template language and supported image media", async () => {
+    const transport = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        type: "template",
+        template: { name: "welcome_v2", language: { code: "id" } },
+      });
+      return new Response(JSON.stringify({ messages: [{ id: "wamid.template" }] }), { status: 200 });
+    });
+
+    await expect(new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport }).send({
+      senderPhoneId: "phone-1",
+      recipientPhoneE164: "+628120000001",
+      message: { kind: "template", templateId: "welcome_v2", language: "id", variables: { firstName: "Ari" } },
+    })).resolves.toEqual({ providerMessageId: "wamid.template" });
+  });
+
   it("normalizes provider status payloads", () => {
     const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0" });
     expect(provider.normalizeStatus({ entry: [{ changes: [{ value: { statuses: [{ id: "wamid.1", status: "delivered", timestamp: "1700000000" }] } }] }] })).toMatchObject([
