@@ -69,6 +69,21 @@ optional `query`, `page`, and `limit`; delete a contact with
 `DELETE /api/v1/contacts/:id`. Deleted identities are retained and restored
 when explicitly re-imported.
 
+## Contact import preview UI
+
+The admin preview UI lives in `apps/web`. Start the API on port 3000, then run:
+
+```powershell
+cd apps/web
+npm install
+npm run dev
+```
+
+The UI calls `/api/v1` with the authenticated session cookie. Configure a
+same-origin proxy or serve it behind the API domain before production use.
+It supports CSV/XLSX selection, explicit phone/name mapping, bounded row
+preview, and retry-safe commit using the returned preview ID.
+
 ## Planned delivery
 
 1. Foundation, authentication, database, provider adapter, webhook and queue

@@ -3,7 +3,7 @@
 ## Current status
 
 - Issue #3 contact import, consent suppression, contact search, and HTTP APIs are implemented on `feat/contact-import-consent`.
-- Branch tip: `339798a fix: harden contact import recovery`.
+- Branch includes an initial Next.js admin UI for contact import preview and commit.
 - The branch contains Tasks 1–8 from `docs/superpowers/plans/2026-12-02-contact-import-consent.md`.
 
 ## Implementation notes
@@ -24,10 +24,11 @@
 
 ## Before merge
 
+- `cd apps/web; npm run build` passes.
 - Rebase `feat/contact-import-consent` onto current `main`.
 - Re-run the validation commands above after rebase.
 - Apply migration `0008_contact_imports` only through the coordinated deployment process.
 
 ## Next work
 
-- Build the admin frontend needed for a browser-based contact-import preview. The current delivery exposes only backend APIs.
+- Configure a same-origin `/api/v1` proxy for `apps/web` deployment.
