@@ -18,6 +18,22 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toEqual({ campaignId: "campaign-1", queued: 1, suppressed: 0 });
   });
 
+  it("schedules a campaign with a future ISO timestamp", async () => {
+    let scheduled: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/campaign-1/schedule", {
+      method: "POST",
+      body: JSON.stringify({ scheduledAt: "2026-12-05T10:00:00.000Z" }),
+    }), {
+      ...dependencies(),
+      campaigns: {
+        scheduleCampaign: async (_context: AuthorizationContext, campaignId: string, scheduledAt: Date) => { scheduled = { campaignId, scheduledAt }; },
+      } as never,
+    });
+
+    expect(response.status).toBe(202);
+    expect(scheduled).toEqual({ campaignId: "campaign-1", scheduledAt: new Date("2026-12-05T10:00:00.000Z") });
+  });
+
   it("creates a contact and validates the request body", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts", { method: "POST", body: JSON.stringify({ phone: "+628120000001" }) }), dependencies());
     expect(response.status).toBe(201);
