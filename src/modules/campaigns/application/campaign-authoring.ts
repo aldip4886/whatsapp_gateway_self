@@ -38,8 +38,22 @@ export class CampaignAuthoringService {
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(input.senderId)) throw new Error("Sender ID must be a UUID.");
     if (!this.activeSenderId) throw new Error("An active WhatsApp sender is not configured.");
     if (input.senderId !== this.activeSenderId) throw new Error("Campaign sender does not match the configured active sender.");
-    if (input.message.kind !== "text" || !input.message.body.trim()) {
-      throw new Error("Draft campaigns currently require a non-empty text message.");
+    if (input.message.kind === "text" && !input.message.body.trim()) {
+      throw new Error("Draft campaigns require a non-empty text message.");
+    }
+    if (input.message.kind === "media") {
+      let url: URL;
+      try {
+        url = new URL(input.message.url);
+      } catch {
+        throw new Error("HTTPS media URL must be valid.");
+      }
+      if (url.protocol !== "https:") throw new Error("HTTPS media URL must be valid.");
+      if (input.message.caption?.trim() === "") throw new Error("Media caption cannot be blank when provided.");
+      if (input.message.fileName?.trim() === "") throw new Error("Media file name cannot be blank when provided.");
+    }
+    if (input.message.kind === "template") {
+      throw new Error("Template campaigns must be created from an approved template catalog entry.");
     }
     if (input.contactIds.length === 0 || input.contactIds.length > 10_000) {
       throw new Error("Campaign audience must contain between 1 and 10,000 contacts.");
