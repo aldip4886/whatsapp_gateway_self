@@ -44,6 +44,25 @@ describe("CampaignControls", () => {
     expect(events).toHaveLength(1);
     await expect(controls.approveAuthorized({ ...admin, roles: ["CAMPAIGN_MANAGER"] }, "campaign-1")).rejects.toThrow("Permission denied: admin:write");
   });
+
+  it("schedules a draft campaign at a future time and audits it", async () => {
+    const events: unknown[] = [];
+    let scheduledFor: Date | undefined;
+    const controls = new CampaignControls(
+      {
+        get: async () => ({ id: "campaign-1", organizationId: "org-1", state: "DRAFT" as const }),
+        transition: async () => {},
+        schedule: async (_campaignId: string, _organizationId: string, value: Date) => { scheduledFor = value; return true; },
+      },
+      { record: async (event) => { events.push(event); } },
+    );
+    const target = new Date("2026-12-05T10:00:00.000Z");
+
+    await controls.scheduleAuthorized({ userId: "manager-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER"] }, "campaign-1", target, new Date("2026-12-04T10:00:00.000Z"));
+
+    expect(scheduledFor).toEqual(target);
+    expect(events).toContainEqual(expect.objectContaining({ type: "campaign.scheduled" }));
+  });
 });
 
 describe("HealthChecks", () => {
