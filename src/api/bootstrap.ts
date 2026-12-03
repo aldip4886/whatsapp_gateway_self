@@ -30,6 +30,8 @@ import { PrismaConsentRepository } from "../adapters/database/consent-repository
 import { ConsentService } from "../modules/contacts/application/consent-service.js";
 import { PrismaContactImportRepository } from "../adapters/database/contact-import-repository.js";
 import { ContactImportService } from "../modules/contacts/application/contact-import-service.js";
+import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
+import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
 
 export type Application = { server: Server; close(): Promise<void> };
 
@@ -51,11 +53,13 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
   const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
   const consent = new PrismaConsentPolicy(database);
   const audit = new PrismaAuditWriter(database);
+  const templates = new TemplateCatalog(new PrismaTemplateRepository(database));
   const campaignService = new CampaignService({
     preflight: {
       campaigns: new PrismaCampaignRepository(database),
       recipients: new PrismaRecipientSnapshotRepository(database),
       consent,
+      templates,
     },
     dispatch: {
       eligibility: { isSuppressed: async (input) => (await consent.check(input)).eligible === false },
