@@ -12,6 +12,7 @@ import type { ContactImportService } from "../../modules/contacts/application/co
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
+import { renderTemplatePreview } from "../../modules/campaigns/application/message-preview.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -133,6 +134,14 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
         scope: body.scope,
       });
       return json(consent, 201);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/campaigns/preview") {
+      const body = await parseJson(request);
+      if (typeof body.body !== "string" || body.body.length > 4_096 || !isStringRecord(body.variables)) {
+        return json({ error: "body up to 4096 characters and string variables are required" }, 400);
+      }
+      return json(renderTemplatePreview(body.body, body.variables));
     }
 
     const dispatchMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/dispatch$/);
@@ -273,6 +282,13 @@ function campaignMessage(value: unknown): OutboundMessage | undefined {
     };
   }
   return undefined;
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return value !== null
+    && typeof value === "object"
+    && !Array.isArray(value)
+    && Object.values(value).every((item) => typeof item === "string");
 }
 
 function decodeBase64(value: string): Uint8Array {
