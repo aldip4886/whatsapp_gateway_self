@@ -41,4 +41,19 @@ describe("TemplateCatalog", () => {
       variables: { lastName: "Putra" },
     })).rejects.toMatchObject({ code: "TEMPLATE_VARIABLES_INVALID" } satisfies Partial<TemplateCatalogError>);
   });
+
+  it("records a catalog change with an authorized campaign manager", async () => {
+    const saved = { ...approved, status: "PENDING" as const, variables: [] as const };
+    const writes: unknown[] = [];
+    const catalog = new TemplateCatalog({
+      findByProviderId: async () => null,
+      upsert: async (input) => ({ ...saved, ...input }),
+    }, { record: async (event) => { writes.push(event); } });
+
+    await expect(catalog.upsertAuthorized(
+      { userId: "user-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER"] },
+      { providerTemplateId: "welcome_v2", name: "Welcome", language: "id", category: "UTILITY", status: "PENDING", variables: [] },
+    )).resolves.toMatchObject({ providerTemplateId: "welcome_v2", status: "PENDING" });
+    expect(writes).toHaveLength(1);
+  });
 });
