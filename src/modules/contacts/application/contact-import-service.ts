@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import { decodeContactImport, type ContactImportFile } from "../domain/import-file.js";
 import { validateImportRows, type ContactImportMapping, type ContactImportRow } from "../domain/contact-import.js";
+import type { AuditWriter } from "../../../platform/audit.js";
 
 type PreviewRow = ContactImportRow | { rowNumber: number; status: "DUPLICATE"; phoneE164: string; name?: string; duplicateOf: "IMPORT" | "EXISTING" };
 
@@ -20,12 +21,11 @@ export interface ContactImportRepository {
   findActivePhones(organizationId: string, phones: ReadonlySet<string>): Promise<ReadonlySet<string>>;
   savePreview(preview: ContactImportPreview): Promise<void>;
   getPreview(organizationId: string, previewId: string): Promise<ContactImportPreview | null>;
-  createMany(organizationId: string, contacts: ReadonlyArray<{ phoneE164: string; name?: string }>): Promise<void>;
-  markCommitted(organizationId: string, previewId: string): Promise<void>;
+  commit(organizationId: string, previewId: string): Promise<ContactImportPreview | null>;
 }
 
 export class ContactImportService {
-  constructor(private readonly repository: ContactImportRepository) {}
+  constructor(private readonly repository: ContactImportRepository, private readonly audit: AuditWriter) {}
 
   async preview(context: AuthorizationContext, file: ContactImportFile, mapping: ContactImportMapping): Promise<ContactImportPreview> {
     requirePermission(context, "contact:write");
@@ -46,20 +46,16 @@ export class ContactImportService {
       rows,
     };
     await this.repository.savePreview(preview);
+    await this.audit.record({ organizationId: context.organizationId, type: "contact.import.previewed", payload: { previewId: preview.id, totalRows: preview.totalRows } });
     return preview;
   }
 
   async commit(context: AuthorizationContext, previewId: string): Promise<{ previewId: string; imported: number; skipped: number; errors: number }> {
     requirePermission(context, "contact:write");
-    const preview = await this.repository.getPreview(context.organizationId, previewId);
+    const preview = await this.repository.commit(context.organizationId, previewId);
     if (!preview) throw new Error("Contact import preview was not found in the authorized organization.");
     const contacts = preview.rows.filter((row): row is Extract<PreviewRow, { status: "VALID" }> => row.status === "VALID");
-    if (preview.status === "PENDING") {
-      for (let index = 0; index < contacts.length; index += 500) {
-        await this.repository.createMany(context.organizationId, contacts.slice(index, index + 500));
-      }
-      await this.repository.markCommitted(context.organizationId, preview.id);
-    }
+    await this.audit.record({ organizationId: context.organizationId, type: "contact.import.committed", payload: { previewId: preview.id, imported: contacts.length } });
     return { previewId: preview.id, imported: contacts.length, skipped: preview.duplicateRows, errors: preview.errorRows };
   }
 }

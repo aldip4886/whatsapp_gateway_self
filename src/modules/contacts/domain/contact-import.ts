@@ -24,8 +24,7 @@ export function validateImportRows(rows: ReadonlyArray<Record<string, string>>, 
 function validateRow(row: Record<string, string>, mapping: ContactImportMapping, rowNumber: number): ContactImportRow {
   try {
     const phoneE164 = normalizePhoneE164(row[mapping.phone] ?? "");
-    const name = mapping.name ? row[mapping.name]?.trim() : undefined;
-    if (name === "") throw new ContactValidationError("EMPTY_NAME", "Contact name cannot be empty.");
+    const name = mapping.name ? row[mapping.name]?.trim() || undefined : undefined;
     return { rowNumber, status: "VALID", phoneE164, ...(name === undefined ? {} : { name }) };
   } catch (error) {
     if (error instanceof ContactValidationError) {

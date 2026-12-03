@@ -21,6 +21,12 @@ describe("contact import row validation", () => {
     ]);
   });
 
+  it("omits a blank optional name", () => {
+    expect(validateImportRows([{ phone: "+628120000002", name: "   " }], { phone: "phone", name: "name" }).rows).toEqual([
+      { rowNumber: 2, status: "VALID", phoneE164: "+628120000002" },
+    ]);
+  });
+
   it("rejects a mapping whose phone header is absent", () => {
     expect(() => validateImportRows([{ mobile: "+628120000001" }], { phone: "phone" }))
       .toThrow("phone");

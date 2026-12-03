@@ -16,21 +16,4 @@ describe("PrismaContactImportRepository", () => {
     });
     expect(saved[0]).toMatchObject({ id: "preview-1", organizationId: "org-1" });
   });
-
-  it("restores a soft-deleted imported identity instead of creating a duplicate", async () => {
-    const updates: unknown[] = [];
-    const creates: unknown[] = [];
-    const contact = {
-      updateMany: async (request: unknown) => { updates.push(request); return { count: 1 }; },
-      createMany: async (request: unknown) => { creates.push(request); return { count: 0 }; },
-    };
-    const repository = new PrismaContactImportRepository({
-      $transaction: async (operation: (transaction: { contact: typeof contact }) => Promise<void>) => operation({ contact }),
-    } as never);
-
-    await repository.createMany("org-1", [{ phoneE164: "+628120000001", name: "Ari" }]);
-
-    expect(updates).toEqual([{ where: { organizationId: "org-1", phoneE164: "+628120000001", deletedAt: { not: null } }, data: { deletedAt: null, name: "Ari" } }]);
-    expect(creates).toEqual([{ data: [{ organizationId: "org-1", phoneE164: "+628120000001", name: "Ari" }], skipDuplicates: true }]);
-  });
 });

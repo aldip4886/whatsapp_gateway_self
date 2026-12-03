@@ -36,8 +36,13 @@ export class PrismaContactImportRepository implements ContactImportRepository {
     };
   }
 
-  async createMany(organizationId: string, contacts: ReadonlyArray<{ phoneE164: string; name?: string }>): Promise<void> {
+  async commit(organizationId: string, previewId: string): Promise<ContactImportPreview | null> {
     await this.database.$transaction(async (database) => {
+      const preview = await database.contactImport.findFirst({ where: { id: previewId, organizationId }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
+      if (!preview || preview.status === "COMMITTED") return preview;
+      const claimed = await database.contactImport.updateMany({ where: { id: previewId, organizationId, status: "PENDING" }, data: { status: "COMMITTED" } });
+      if (claimed.count === 0) return preview;
+      const contacts = preview.rows.filter((row) => row.status === "VALID").map((row) => ({ phoneE164: row.phoneE164!, ...(row.name ? { name: row.name } : {}) }));
       for (const contact of contacts) {
         await database.contact.updateMany({
           where: { organizationId, phoneE164: contact.phoneE164, deletedAt: { not: null } },
@@ -48,10 +53,8 @@ export class PrismaContactImportRepository implements ContactImportRepository {
         data: contacts.map((contact) => ({ organizationId, phoneE164: contact.phoneE164, ...(contact.name === undefined ? {} : { name: contact.name }) })),
         skipDuplicates: true,
       });
+      return { ...preview, status: "COMMITTED" };
     });
-  }
-
-  async markCommitted(organizationId: string, previewId: string): Promise<void> {
-    await this.database.contactImport.updateMany({ where: { id: previewId, organizationId, status: "PENDING" }, data: { status: "COMMITTED" } });
+    return this.getPreview(organizationId, previewId);
   }
 }

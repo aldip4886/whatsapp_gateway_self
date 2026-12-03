@@ -11,9 +11,8 @@ describe("ContactImportService", () => {
       findActivePhones: async () => new Set<string>(),
       savePreview: async (preview) => { saved.push(preview); },
       getPreview: async () => { throw new Error("not expected"); },
-      createMany: async () => { throw new Error("not expected"); },
-      markCommitted: async () => { throw new Error("not expected"); },
-    });
+      commit: async () => { throw new Error("not expected"); },
+    }, { record: async () => {} });
 
     const preview = await service.preview(manager, file, { phone: "phone", name: "name" });
 
@@ -31,10 +30,9 @@ describe("ContactImportService", () => {
       findActivePhones: async () => new Set(),
       savePreview: async () => {},
       getPreview: async () => preview,
-      createMany: async (_organizationId, contacts) => { committed.push(...contacts); },
-      markCommitted: async () => { preview.status = "COMMITTED"; },
+      commit: async () => { if (preview.status === "PENDING") { committed.push(...preview.rows.filter((row) => row.status === "VALID")); preview.status = "COMMITTED"; } return preview; },
     };
-    const service = new ContactImportService(repository);
+    const service = new ContactImportService(repository, { record: async () => {} });
 
     await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 1, skipped: 0, errors: 0 });
     await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 1, skipped: 0, errors: 0 });

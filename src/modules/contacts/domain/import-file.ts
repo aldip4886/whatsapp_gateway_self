@@ -15,7 +15,8 @@ export async function decodeContactImport(file: ContactImportFile): Promise<Read
 
 function decodeXlsx(content: Uint8Array): ReadonlyArray<Record<string, string>> {
   const workbook = XLSX.read(content, { type: "array", cellFormula: true });
-  const sheetName = workbook.SheetNames[0];
+  const visibleIndex = workbook.Workbook?.Sheets?.findIndex((sheet) => sheet.Hidden === 0) ?? 0;
+  const sheetName = workbook.SheetNames[visibleIndex < 0 ? 0 : visibleIndex];
   if (!sheetName) throw new Error("Import workbook has no sheets.");
   const sheet = workbook.Sheets[sheetName]!;
   if (Object.values(sheet).some((cell) => typeof cell === "object" && cell !== null && "f" in cell)) {
