@@ -9,6 +9,8 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
     return this.database.$transaction(async (transaction) => {
       const contacts = input.tagIds && input.tagIds.length > 0
         ? await contactsForTags(transaction, input.organizationId, input.tagIds)
+        : input.groupIds && input.groupIds.length > 0
+          ? await contactsForGroups(transaction, input.organizationId, input.groupIds)
         : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
       if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
 
@@ -29,6 +31,12 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+}
+
+async function contactsForGroups(transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0], organizationId: string, groupIds: readonly string[]) {
+  const groups = await transaction.contactGroup.findMany({ where: { organizationId, id: { in: [...groupIds] } }, select: { id: true } });
+  if (groups.length !== groupIds.length) throw new Error("One or more groups were not found in the authorized organization.");
+  return transaction.contact.findMany({ where: { organizationId, deletedAt: null, groups: { some: { groupId: { in: [...groupIds] } } } }, select: { id: true, phoneE164: true } });
 }
 
 async function contactsForIds(
