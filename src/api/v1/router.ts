@@ -10,6 +10,7 @@ import type { QueueOperations } from "../../platform/queue-operations.js";
 import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
 import type { TagService } from "../../modules/contacts/application/tag-service.js";
+import type { GroupService } from "../../modules/contacts/application/group-service.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
@@ -31,6 +32,7 @@ export type ApiDependencies = {
   consent?: ConsentService;
   contactImports?: ContactImportService;
   tags?: TagService;
+  groups?: GroupService;
   templates?: Pick<TemplateCatalog, "upsertAuthorized">;
 };
 
@@ -92,6 +94,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const body = await parseJson(request);
       if (typeof body.name !== "string") return json({ error: "name is required" }, 400);
       return json(await dependencies.tags.assign(context, contactTagMatch[1]!, body.name), 201);
+    }
+
+    const contactGroupMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/groups$/);
+    if (request.method === "POST" && contactGroupMatch && dependencies.groups) {
+      const body = await parseJson(request);
+      if (typeof body.name !== "string") return json({ error: "name is required" }, 400);
+      return json(await dependencies.groups.addMember(context, contactGroupMatch[1]!, body.name), 201);
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {

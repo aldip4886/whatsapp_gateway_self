@@ -116,6 +116,20 @@ describe("v1 API router", () => {
     expect(assignment).toEqual({ contactId: "contact-1", name: "Pelanggan Baru" });
   });
 
+  it("adds a contact to a group through an authorized route", async () => {
+    let member: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/contact-1/groups", {
+      method: "POST",
+      body: JSON.stringify({ name: "Webinar" }),
+    }), {
+      ...dependencies(),
+      groups: { addMember: async (_context: AuthorizationContext, contactId: string, name: string) => { member = { contactId, name }; return { id: "group-1", organizationId: "org-1", name, key: "webinar" }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(member).toEqual({ contactId: "contact-1", name: "Webinar" });
+  });
+
   it("updates a template catalog entry through an authorized route", async () => {
     let catalogInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/welcome_v2", {
