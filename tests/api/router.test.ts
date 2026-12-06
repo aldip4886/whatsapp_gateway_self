@@ -101,6 +101,21 @@ describe("v1 API router", () => {
     expect(consentInput).toMatchObject({ status: "OPTED_OUT", scope: "service-updates" });
   });
 
+  it("assigns a tag to a contact through an authorized route", async () => {
+    let assignment: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/contact-1/tags", {
+      method: "POST",
+      body: JSON.stringify({ name: "Pelanggan Baru" }),
+    }), {
+      ...dependencies(),
+      tags: { assign: async (_context: AuthorizationContext, contactId: string, name: string) => { assignment = { contactId, name }; return { id: "tag-1", organizationId: "org-1", name, key: "pelanggan baru" }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ id: "tag-1", key: "pelanggan baru" });
+    expect(assignment).toEqual({ contactId: "contact-1", name: "Pelanggan Baru" });
+  });
+
   it("updates a template catalog entry through an authorized route", async () => {
     let catalogInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/welcome_v2", {
