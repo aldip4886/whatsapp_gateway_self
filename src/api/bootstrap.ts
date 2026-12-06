@@ -78,7 +78,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     },
   });
   const contactService = new ContactService(new PrismaContactRepository(database), audit);
-  const tagService = new TagService(new PrismaTagRepository(database));
+  const tagService = new TagService(new PrismaTagRepository(database), audit);
   const consentService = new ConsentService(new PrismaConsentRepository(database), audit);
   const contactImportService = new ContactImportService(new PrismaContactImportRepository(database), audit);
   const webhookHandler = new WhatsAppWebhookHttpHandler(
