@@ -62,6 +62,7 @@ model Organization {
   sessions  AdminSession[]
   templates MessageTemplate[]
   tags      Tag[]
+  groups    ContactGroup[]
 
   @@unique([name])
 }
@@ -202,6 +203,7 @@ model Contact {
   updatedAt   DateTime @updatedAt
   consents    Consent[]
   tags        ContactTag[]
+  groups      ContactGroupMember[]
 
   @@unique([organizationId, phoneE164])
   @@index([organizationId, deletedAt, createdAt])
@@ -230,6 +232,31 @@ model ContactTag {
 
   @@id([contactId, tagId])
   @@index([tagId, contactId])
+}
+
+model ContactGroup {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  name           String
+  key            String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  members        ContactGroupMember[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId, name])
+}
+
+model ContactGroupMember {
+  contactId  String       @db.Uuid
+  groupId    String       @db.Uuid
+  createdAt  DateTime     @default(now())
+  contact    Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  group      ContactGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([contactId, groupId])
+  @@index([groupId, contactId])
 }
 
 model ContactImport {
