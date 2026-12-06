@@ -14,4 +14,15 @@ describe("GroupService", () => {
     await expect(service.addMember(manager, "contact-1", "  Webinar Desember ")).resolves.toMatchObject({ key: "webinar desember" });
     expect(writes).toEqual([{ organizationId: "org-1", contactId: "contact-1", name: "Webinar Desember", key: "webinar desember" }]);
   });
+
+  it("audits a group membership change", async () => {
+    const events: unknown[] = [];
+    const service = new GroupService(
+      { addMember: async (input) => ({ id: "group-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
+      { record: async (event) => { events.push(event); } },
+    );
+
+    await service.addMember(manager, "contact-1", "Webinar");
+    expect(events).toEqual([expect.objectContaining({ type: "contact.group.member_added", organizationId: "org-1" })]);
+  });
 });
