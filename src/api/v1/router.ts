@@ -9,6 +9,7 @@ import type { AnalyticsFilter } from "../../modules/analytics/domain/types.js";
 import type { QueueOperations } from "../../platform/queue-operations.js";
 import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
+import type { TagService } from "../../modules/contacts/application/tag-service.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
@@ -29,6 +30,7 @@ export type ApiDependencies = {
   queueOperations?: QueueOperations;
   consent?: ConsentService;
   contactImports?: ContactImportService;
+  tags?: TagService;
   templates?: Pick<TemplateCatalog, "upsertAuthorized">;
 };
 
@@ -83,6 +85,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     if (request.method === "DELETE" && contactMatch) {
       await dependencies.contacts.remove(context, contactMatch[1]!);
       return new Response(null, { status: 204 });
+    }
+
+    const contactTagMatch = url.pathname.match(/^\/api\/v1\/contacts\/([^/]+)\/tags$/);
+    if (request.method === "POST" && contactTagMatch && dependencies.tags) {
+      const body = await parseJson(request);
+      if (typeof body.name !== "string") return json({ error: "name is required" }, 400);
+      return json(await dependencies.tags.assign(context, contactTagMatch[1]!, body.name), 201);
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {

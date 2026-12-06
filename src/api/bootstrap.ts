@@ -30,6 +30,8 @@ import { PrismaConsentRepository } from "../adapters/database/consent-repository
 import { ConsentService } from "../modules/contacts/application/consent-service.js";
 import { PrismaContactImportRepository } from "../adapters/database/contact-import-repository.js";
 import { ContactImportService } from "../modules/contacts/application/contact-import-service.js";
+import { TagService } from "../modules/contacts/application/tag-service.js";
+import { PrismaTagRepository } from "../adapters/database/tag-repository.js";
 import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
 import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
 
@@ -76,6 +78,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     },
   });
   const contactService = new ContactService(new PrismaContactRepository(database), audit);
+  const tagService = new TagService(new PrismaTagRepository(database));
   const consentService = new ConsentService(new PrismaConsentRepository(database), audit);
   const contactImportService = new ContactImportService(new PrismaContactImportRepository(database), audit);
   const webhookHandler = new WhatsAppWebhookHttpHandler(
@@ -89,6 +92,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     }),
     campaigns: campaignService,
     contacts: contactService,
+    tags: tagService,
     rateLimiter: new InMemoryRateLimiter(100, 60_000),
     webhook: webhookHandler,
     analytics: new CampaignAnalyticsService(new PrismaCampaignAnalyticsRepository(database)),
