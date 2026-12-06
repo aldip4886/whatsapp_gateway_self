@@ -24,4 +24,15 @@ describe("TagService", () => {
     await expect(service.assign(manager, "contact-1", "  ")).rejects.toThrow("Tag name");
     await expect(service.assign({ ...manager, roles: ["ANALYST"] }, "contact-1", "Pelanggan Baru")).rejects.toThrow("Permission denied: contact:write");
   });
+
+  it("audits a tag assignment", async () => {
+    const events: unknown[] = [];
+    const service = new TagService(
+      { assign: async (input) => ({ id: "tag-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
+      { record: async (event) => { events.push(event); } },
+    );
+
+    await service.assign(manager, "contact-1", "Pelanggan Baru");
+    expect(events).toEqual([expect.objectContaining({ type: "contact.tag.assigned", organizationId: "org-1" })]);
+  });
 });
