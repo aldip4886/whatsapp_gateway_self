@@ -1,0 +1,17 @@
+import { describe, expect, it } from "vitest";
+import { GroupService } from "../../src/modules/contacts/application/group-service.js";
+import type { AuthorizationContext } from "../../src/platform/auth/rbac.js";
+
+const manager: AuthorizationContext = { userId: "user-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER"] };
+
+describe("GroupService", () => {
+  it("adds a contact to a normalized organization group", async () => {
+    const writes: unknown[] = [];
+    const service = new GroupService({
+      addMember: async (input) => { writes.push(input); return { id: "group-1", organizationId: input.organizationId, name: input.name, key: input.key }; },
+    });
+
+    await expect(service.addMember(manager, "contact-1", "  Webinar Desember ")).resolves.toMatchObject({ key: "webinar desember" });
+    expect(writes).toEqual([{ organizationId: "org-1", contactId: "contact-1", name: "Webinar Desember", key: "webinar desember" }]);
+  });
+});
