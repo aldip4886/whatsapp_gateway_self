@@ -78,4 +78,15 @@ describe("CampaignAuthoringService", () => {
     } as never)).resolves.toMatchObject({ id: "campaign-1" });
     expect(created).toEqual([expect.objectContaining({ tagIds: [tagId] })]);
   });
+
+  it("accepts a group audience", async () => {
+    const created: unknown[] = [];
+    const groupId = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const service = new CampaignAuthoringService(
+      { createDraft: async (input) => { created.push(input); return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; } },
+      { record: async () => {} }, 1_000, senderId,
+    );
+    await expect(service.createDraft(context, { name: "Group audience", senderId, contactIds: [], groupIds: [groupId], message: { kind: "text", body: "Hello" } } as never)).resolves.toMatchObject({ id: "campaign-1" });
+    expect(created).toEqual([expect.objectContaining({ groupIds: [groupId] })]);
+  });
 });
