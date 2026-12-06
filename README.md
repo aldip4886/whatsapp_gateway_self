@@ -102,6 +102,11 @@ Schedule a draft with `POST /api/v1/campaigns/:id/schedule` and a future ISO
 `scheduledAt` timestamp. This records the schedule and moves the campaign to
 `SCHEDULED`; durable delayed execution is handled by the dispatch worker.
 
+Assign a contact tag with `POST /api/v1/contacts/:id/tags` using a `name`.
+Create a campaign with exactly one audience source: `contactIds` or `tagIds`.
+Tag audiences resolve active contacts in the authorized organization before
+their recipient snapshot is written.
+
 Preview a personalized template body with `POST /api/v1/campaigns/preview`.
 It accepts `body` plus string `variables`, returns `rendered`, and lists each
 unresolved placeholder once in `missingVariables`.
