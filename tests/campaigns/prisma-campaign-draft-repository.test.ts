@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { PrismaCampaignDraftRepository } from "../../src/adapters/database/campaign-draft-repository.js";
+
+describe("PrismaCampaignDraftRepository", () => {
+  it("resolves an active organization-scoped tag audience into an immutable snapshot", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaCampaignDraftRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        tag: { findMany: async (request: unknown) => { requests.push({ tags: request }); return [{ id: "cccccccc-cccc-cccc-cccc-cccccccccccc" }]; } },
+        contact: { findMany: async (request: unknown) => { requests.push({ contacts: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+628120000001" }]; } },
+        campaign: { create: async (request: { data: unknown }) => { requests.push({ campaign: request }); return { id: "campaign-1", organizationId: "org-1", name: "Tag audience", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }; } },
+      }),
+    } as never);
+
+    await expect(repository.createDraft({
+      organizationId: "org-1",
+      name: "Tag audience",
+      senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      approvalThreshold: 1000,
+      tagIds: ["cccccccc-cccc-cccc-cccc-cccccccccccc"],
+      message: { kind: "text", body: "Hello" },
+    })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
+
+    expect(requests[0]).toEqual({ tags: { where: { organizationId: "org-1", id: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } }, select: { id: true } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, tags: { some: { tagId: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } }, select: { id: true, phoneE164: true } } });
+  });
+});

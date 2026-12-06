@@ -7,13 +7,10 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
 
   async createDraft(input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
     return this.database.$transaction(async (transaction) => {
-      const contacts = await transaction.contact.findMany({
-        where: { organizationId: input.organizationId, id: { in: [...input.contactIds] } },
-        select: { id: true, phoneE164: true },
-      });
-      if (contacts.length !== input.contactIds.length) {
-        throw new Error("One or more contacts were not found in the authorized organization.");
-      }
+      const contacts = input.tagIds && input.tagIds.length > 0
+        ? await contactsForTags(transaction, input.organizationId, input.tagIds)
+        : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
+      if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
 
       const campaign = await transaction.campaign.create({
         data: {
@@ -32,4 +29,33 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+}
+
+async function contactsForIds(
+  transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
+  organizationId: string,
+  contactIds: readonly string[],
+) {
+  const contacts = await transaction.contact.findMany({
+    where: { organizationId, deletedAt: null, id: { in: [...contactIds] } },
+    select: { id: true, phoneE164: true },
+  });
+  if (contacts.length !== contactIds.length) throw new Error("One or more contacts were not found in the authorized organization.");
+  return contacts;
+}
+
+async function contactsForTags(
+  transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
+  organizationId: string,
+  tagIds: readonly string[],
+) {
+  const tags = await transaction.tag.findMany({
+    where: { organizationId, id: { in: [...tagIds] } },
+    select: { id: true },
+  });
+  if (tags.length !== tagIds.length) throw new Error("One or more tags were not found in the authorized organization.");
+  return transaction.contact.findMany({
+    where: { organizationId, deletedAt: null, tags: { some: { tagId: { in: [...tagIds] } } } },
+    select: { id: true, phoneE164: true },
+  });
 }

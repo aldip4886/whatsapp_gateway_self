@@ -7,7 +7,8 @@ export type CampaignDraftInput = {
   name: string;
   senderId: string;
   message: OutboundMessage;
-  contactIds: readonly string[];
+  contactIds?: readonly string[];
+  tagIds?: readonly string[];
 };
 
 export type CampaignDraft = {
@@ -65,11 +66,19 @@ export class CampaignAuthoringService {
         throw new Error("Campaign template language does not match the approved template.");
       }
     }
-    if (input.contactIds.length === 0 || input.contactIds.length > 10_000) {
+    const contactIds = input.contactIds ?? [];
+    const tagIds = input.tagIds ?? [];
+    if ((contactIds.length === 0 && tagIds.length === 0) || (contactIds.length > 0 && tagIds.length > 0)) {
+      throw new Error("Campaign audience must select contacts or tags.");
+    }
+    if (contactIds.length > 10_000) {
       throw new Error("Campaign audience must contain between 1 and 10,000 contacts.");
     }
-    if (new Set(input.contactIds).size !== input.contactIds.length) throw new Error("Campaign audience contains duplicate contacts.");
-    if (input.contactIds.some((id) => !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))) throw new Error("Contact IDs must be UUIDs.");
+    if (tagIds.length > 100) throw new Error("Campaign audience can select at most 100 tags.");
+    if (new Set(contactIds).size !== contactIds.length) throw new Error("Campaign audience contains duplicate contacts.");
+    if (new Set(tagIds).size !== tagIds.length) throw new Error("Campaign audience contains duplicate tags.");
+    if (contactIds.some((id) => !isUuid(id))) throw new Error("Contact IDs must be UUIDs.");
+    if (tagIds.some((id) => !isUuid(id))) throw new Error("Tag IDs must be UUIDs.");
 
     const draft = await this.repository.createDraft({
       ...input,
@@ -89,4 +98,8 @@ export class CampaignAuthoringService {
     });
     return draft;
   }
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 }
