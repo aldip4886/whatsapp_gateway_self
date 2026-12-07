@@ -106,7 +106,8 @@ Assign a contact tag with `POST /api/v1/contacts/:id/tags` using a `name`.
 Assign a contact to a group with `POST /api/v1/contacts/:id/groups` using a
 `name`. Create a saved segment with `POST /api/v1/segments`; it accepts a
 `name`, `match` (`ANY` or `ALL`), and one or more `tagIds` or `groupIds`.
-Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
+Replace its complete rule set with `PATCH /api/v1/segments/:id` using the same
+payload. Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
 `groupIds`, or `segmentIds`. Tag, group, and segment audiences resolve active
 contacts in the authorized organization before their recipient snapshot is
 written.

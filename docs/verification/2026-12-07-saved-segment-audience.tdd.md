@@ -12,11 +12,14 @@ Source: issue #5 saved/filter-based campaign audience acceptance criterion.
 | Segment names normalize, require `contact:write`, and audit creation | `tests/contacts/segment-service.test.ts` | PASS |
 | Referenced tags and groups must belong to the caller organization before persistence | `tests/contacts/prisma-segment-repository.test.ts` | PASS |
 | Segment creation is available through the authorized HTTP API | `tests/api/router.test.ts` | PASS |
+| Segment updates replace all rules within an authorized transaction and write an audit event | `tests/contacts/segment-service.test.ts`, `tests/contacts/prisma-segment-repository.test.ts`, `tests/api/router.test.ts` | PASS |
 | A segment with `ALL` rules resolves active contacts before snapshot creation | `tests/campaigns/prisma-campaign-draft-repository.test.ts` | PASS |
 | Campaign API accepts exactly one saved segment audience source | `tests/campaigns/campaign-authoring.test.ts`, `tests/api/router.test.ts` | PASS |
 
 RED: the segment service and repository module imports initially failed. The segment API returned HTTP 404. Campaign authoring rejected `segmentIds`; campaign persistence sent them to the empty direct-contact resolver; the campaign API returned HTTP 400.
 
 GREEN: `npm run typecheck; npm test -- --run tests/api/router.test.ts tests/campaigns/campaign-authoring.test.ts tests/campaigns/prisma-campaign-draft-repository.test.ts tests/contacts/segment-service.test.ts tests/contacts/prisma-segment-repository.test.ts` passed 33 tests.
+
+Segment update RED: `update` and `replace` did not exist, and `PATCH /api/v1/segments/:id` returned HTTP 404. Segment update GREEN: `npm run typecheck; npm test -- --run tests/api/router.test.ts tests/contacts/segment-service.test.ts tests/contacts/prisma-segment-repository.test.ts` passed 27 tests.
 
 Coverage: no coverage script is configured. Full-suite evidence is recorded after release validation.

@@ -14,4 +14,4 @@ Store each segment in `ContactSegment`. Store tag and group rules in `ContactSeg
 
 ## Consequences
 
-Foreign keys prevent dangling rules and query indexes support rule lookup. Segment membership is dynamic until campaign creation, then immutable in the campaign recipient snapshot. Contact-field filters and segment editing remain follow-up work and must use this resolver boundary.
+Foreign keys prevent dangling rules and query indexes support rule lookup. Segment membership is dynamic until campaign creation, then immutable in the campaign recipient snapshot. Segment edits replace the complete rule set atomically and do not alter existing campaign snapshots. Contact-field filters remain follow-up work and must use this resolver boundary.
