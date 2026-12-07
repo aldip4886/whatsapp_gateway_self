@@ -23,6 +23,11 @@ enum ConsentStatus {
   OPTED_OUT
 }
 
+enum SegmentMatch {
+  ANY
+  ALL
+}
+
 enum ContactImportStatus {
   PENDING
   COMMITTED
@@ -63,6 +68,7 @@ model Organization {
   templates MessageTemplate[]
   tags      Tag[]
   groups    ContactGroup[]
+  segments  ContactSegment[]
 
   @@unique([name])
 }
@@ -218,6 +224,7 @@ model Tag {
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   contacts       ContactTag[]
+  segments       ContactSegmentTag[]
 
   @@unique([organizationId, key])
   @@index([organizationId, name])
@@ -243,6 +250,7 @@ model ContactGroup {
   updatedAt      DateTime             @updatedAt
   organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   members        ContactGroupMember[]
+  segments       ContactSegmentGroup[]
 
   @@unique([organizationId, key])
   @@index([organizationId, name])
@@ -257,6 +265,42 @@ model ContactGroupMember {
 
   @@id([contactId, groupId])
   @@index([groupId, contactId])
+}
+
+model ContactSegment {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  name           String
+  key            String
+  match          SegmentMatch
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tags           ContactSegmentTag[]
+  groups         ContactSegmentGroup[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId, name])
+}
+
+model ContactSegmentTag {
+  segmentId String         @db.Uuid
+  tagId     String         @db.Uuid
+  segment   ContactSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  tag       Tag            @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@id([segmentId, tagId])
+  @@index([tagId, segmentId])
+}
+
+model ContactSegmentGroup {
+  segmentId String         @db.Uuid
+  groupId   String         @db.Uuid
+  segment   ContactSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  group     ContactGroup   @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([segmentId, groupId])
+  @@index([groupId, segmentId])
 }
 
 model ContactImport {
