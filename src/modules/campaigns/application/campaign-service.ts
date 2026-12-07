@@ -65,4 +65,9 @@ export class CampaignService {
     if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
     return this.authoring.createDraft(context, input);
   }
+
+  async updateDraft(context: AuthorizationContext, campaignId: string, input: CampaignDraftInput) {
+    if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
+    return this.authoring.updateDraft(context, campaignId, input);
+  }
 }

@@ -240,6 +240,36 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(draft, 201);
     }
 
+    const draftMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)$/);
+    if (request.method === "PATCH" && draftMatch) {
+      const body = await parseJson(request);
+      const hasContactIds = Array.isArray(body.contactIds);
+      const hasTagIds = Array.isArray(body.tagIds);
+      const hasGroupIds = Array.isArray(body.groupIds);
+      const hasSegmentIds = Array.isArray(body.segmentIds);
+      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds) + Number(hasSegmentIds);
+      if (typeof body.name !== "string" || typeof body.senderId !== "string" || audienceSources !== 1) {
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds are required" }, 400);
+      }
+      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : hasGroupIds ? body.groupIds : body.segmentIds) as unknown[];
+      if (!audienceIds.every((id: unknown) => typeof id === "string")) return json({ error: "Audience IDs must be strings" }, 400);
+      const message = campaignMessage(body.message);
+      if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
+      const draft = await dependencies.campaigns.updateDraft(context, draftMatch[1]!, {
+        name: body.name,
+        senderId: body.senderId,
+        ...(hasContactIds
+          ? { contactIds: audienceIds as string[] }
+          : hasTagIds
+            ? { tagIds: audienceIds as string[] }
+            : hasGroupIds
+              ? { groupIds: audienceIds as string[] }
+              : { segmentIds: audienceIds as string[] }),
+        message,
+      });
+      return json(draft, 200);
+    }
+
     if (request.method === "POST" && url.pathname === "/api/v1/contacts") {
       const body = await parseJson(request);
       if (typeof body.phone !== "string") return json({ error: "phone is required" }, 400);
