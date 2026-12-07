@@ -10,6 +10,7 @@ export type CampaignDraftInput = {
   contactIds?: readonly string[];
   tagIds?: readonly string[];
   groupIds?: readonly string[];
+  segmentIds?: readonly string[];
 };
 
 export type CampaignDraft = {
@@ -70,20 +71,24 @@ export class CampaignAuthoringService {
     const contactIds = input.contactIds ?? [];
     const tagIds = input.tagIds ?? [];
     const groupIds = input.groupIds ?? [];
-    if ([contactIds, tagIds, groupIds].filter((ids) => ids.length > 0).length !== 1) {
-      throw new Error("Campaign audience must select contacts, tags, or groups.");
+    const segmentIds = input.segmentIds ?? [];
+    if ([contactIds, tagIds, groupIds, segmentIds].filter((ids) => ids.length > 0).length !== 1) {
+      throw new Error("Campaign audience must select contacts, tags, groups, or segments.");
     }
     if (contactIds.length > 10_000) {
       throw new Error("Campaign audience must contain between 1 and 10,000 contacts.");
     }
     if (tagIds.length > 100) throw new Error("Campaign audience can select at most 100 tags.");
     if (groupIds.length > 100) throw new Error("Campaign audience can select at most 100 groups.");
+    if (segmentIds.length > 100) throw new Error("Campaign audience can select at most 100 segments.");
     if (new Set(contactIds).size !== contactIds.length) throw new Error("Campaign audience contains duplicate contacts.");
     if (new Set(tagIds).size !== tagIds.length) throw new Error("Campaign audience contains duplicate tags.");
     if (new Set(groupIds).size !== groupIds.length) throw new Error("Campaign audience contains duplicate groups.");
+    if (new Set(segmentIds).size !== segmentIds.length) throw new Error("Campaign audience contains duplicate segments.");
     if (contactIds.some((id) => !isUuid(id))) throw new Error("Contact IDs must be UUIDs.");
     if (tagIds.some((id) => !isUuid(id))) throw new Error("Tag IDs must be UUIDs.");
     if (groupIds.some((id) => !isUuid(id))) throw new Error("Group IDs must be UUIDs.");
+    if (segmentIds.some((id) => !isUuid(id))) throw new Error("Segment IDs must be UUIDs.");
 
     const draft = await this.repository.createDraft({
       ...input,
