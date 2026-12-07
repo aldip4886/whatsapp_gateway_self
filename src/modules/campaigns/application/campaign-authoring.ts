@@ -25,6 +25,7 @@ export type CampaignDraft = {
 
 export interface CampaignDraftRepository {
   createDraft(input: CampaignDraftInput & { organizationId: string; approvalThreshold: number }): Promise<CampaignDraft>;
+  updateDraft?(campaignId: string, input: CampaignDraftInput & { organizationId: string; approvalThreshold: number }): Promise<CampaignDraft>;
 }
 
 export class CampaignAuthoringService {
@@ -38,6 +39,39 @@ export class CampaignAuthoringService {
 
   async createDraft(context: AuthorizationContext, input: CampaignDraftInput): Promise<CampaignDraft> {
     requirePermission(context, "campaign:write");
+    const draftInput = await this.prepareDraftInput(context, input);
+    const draft = await this.repository.createDraft(draftInput);
+    await this.audit.record({
+      organizationId: draft.organizationId,
+      type: "campaign.draft.created",
+      payload: { campaignId: draft.id, senderId: draft.senderId, recipientCount: draft.recipientCount },
+    });
+    await this.audit.record({
+      organizationId: draft.organizationId,
+      type: "campaign.audience.snapshotted",
+      payload: { campaignId: draft.id, recipientCount: draft.recipientCount },
+    });
+    return draft;
+  }
+
+  async updateDraft(context: AuthorizationContext, campaignId: string, input: CampaignDraftInput): Promise<CampaignDraft> {
+    requirePermission(context, "campaign:write");
+    if (!this.repository.updateDraft) throw new Error("Campaign draft updates are unavailable.");
+    const draft = await this.repository.updateDraft(campaignId, await this.prepareDraftInput(context, input));
+    await this.audit.record({
+      organizationId: draft.organizationId,
+      type: "campaign.draft.updated",
+      payload: { campaignId: draft.id, senderId: draft.senderId, recipientCount: draft.recipientCount },
+    });
+    await this.audit.record({
+      organizationId: draft.organizationId,
+      type: "campaign.audience.snapshotted",
+      payload: { campaignId: draft.id, recipientCount: draft.recipientCount },
+    });
+    return draft;
+  }
+
+  private async prepareDraftInput(context: AuthorizationContext, input: CampaignDraftInput): Promise<CampaignDraftInput & { organizationId: string; approvalThreshold: number }> {
     const name = input.name.trim();
     if (!name || name.length > 120) throw new Error("Campaign name must be between 1 and 120 characters.");
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(input.senderId)) throw new Error("Sender ID must be a UUID.");
@@ -90,23 +124,12 @@ export class CampaignAuthoringService {
     if (groupIds.some((id) => !isUuid(id))) throw new Error("Group IDs must be UUIDs.");
     if (segmentIds.some((id) => !isUuid(id))) throw new Error("Segment IDs must be UUIDs.");
 
-    const draft = await this.repository.createDraft({
+    return {
       ...input,
       name,
       organizationId: context.organizationId,
       approvalThreshold: this.approvalThreshold,
-    });
-    await this.audit.record({
-      organizationId: draft.organizationId,
-      type: "campaign.draft.created",
-      payload: { campaignId: draft.id, senderId: draft.senderId, recipientCount: draft.recipientCount },
-    });
-    await this.audit.record({
-      organizationId: draft.organizationId,
-      type: "campaign.audience.snapshotted",
-      payload: { campaignId: draft.id, recipientCount: draft.recipientCount },
-    });
-    return draft;
+    };
   }
 }
 
