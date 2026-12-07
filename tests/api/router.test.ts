@@ -246,6 +246,25 @@ describe("v1 API router", () => {
     expect(draftInput).toMatchObject({ groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] });
   });
 
+  it("creates a campaign draft from saved segment IDs", async () => {
+    let draftInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Segment audience",
+        senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        segmentIds: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"],
+        message: { kind: "text", body: "Hello" },
+      }),
+    }), {
+      ...dependencies(),
+      campaigns: { createDraft: async (_context: AuthorizationContext, input: unknown) => { draftInput = input; return { id: "campaign-1" }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(draftInput).toMatchObject({ segmentIds: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] });
+  });
+
   it("creates a contact import preview from bounded base64 input", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
