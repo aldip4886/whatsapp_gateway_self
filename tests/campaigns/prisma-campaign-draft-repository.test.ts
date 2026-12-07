@@ -24,4 +24,27 @@ describe("PrismaCampaignDraftRepository", () => {
     expect(requests[0]).toEqual({ tags: { where: { organizationId: "org-1", id: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } }, select: { id: true } } });
     expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, tags: { some: { tagId: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } }, select: { id: true, phoneE164: true } } });
   });
+
+  it("resolves an active organization-scoped group audience into an immutable snapshot", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaCampaignDraftRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        contactGroup: { findMany: async (request: unknown) => { requests.push({ groups: request }); return [{ id: "dddddddd-dddd-dddd-dddd-dddddddddddd" }]; } },
+        contact: { findMany: async (request: unknown) => { requests.push({ contacts: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+628120000001" }]; } },
+        campaign: { create: async (request: { data: unknown }) => { requests.push({ campaign: request }); return { id: "campaign-1", organizationId: "org-1", name: "Group audience", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }; } },
+      }),
+    } as never);
+
+    await expect(repository.createDraft({
+      organizationId: "org-1",
+      name: "Group audience",
+      senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      approvalThreshold: 1000,
+      groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"],
+      message: { kind: "text", body: "Hello" },
+    })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
+
+    expect(requests[0]).toEqual({ groups: { where: { organizationId: "org-1", id: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } }, select: { id: true } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, groups: { some: { groupId: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } } } }, select: { id: true, phoneE164: true } } });
+  });
 });
