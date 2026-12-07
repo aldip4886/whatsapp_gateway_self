@@ -70,4 +70,27 @@ describe("PrismaCampaignDraftRepository", () => {
     expect(requests[0]).toEqual({ segments: { where: { organizationId: "org-1", id: { in: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] } }, select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } } } });
     expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, OR: [{ AND: [{ tags: { some: { tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" } } }, { groups: { some: { groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" } } }] }] }, select: { id: true, phoneE164: true } } });
   });
+
+  it("replaces recipients only for an organization-scoped DRAFT campaign", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaCampaignDraftRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        campaign: {
+          findFirst: async (request: unknown) => { requests.push({ existing: request }); return { id: "campaign-1", state: "DRAFT" }; },
+          update: async (request: unknown) => { requests.push({ campaign: request }); return { id: "campaign-1", organizationId: "org-1", name: "Updated", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }; },
+        },
+        contact: { findMany: async (request: unknown) => { requests.push({ contacts: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+628120000001" }]; } },
+      }),
+    } as never);
+
+    await expect(repository.updateDraft!("campaign-1", {
+      organizationId: "org-1",
+      name: "Updated",
+      senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      approvalThreshold: 1000,
+      contactIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+      message: { kind: "text", body: "Updated" },
+    })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
+    expect(requests).toContainEqual({ existing: { where: { id: "campaign-1", organizationId: "org-1" }, select: { id: true, state: true } } });
+  });
 });
