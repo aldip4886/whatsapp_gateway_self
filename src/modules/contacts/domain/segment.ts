@@ -14,4 +14,5 @@ export type CreateSegmentInput = Omit<SavedSegment, "id">;
 
 export interface SegmentRepository {
   create(input: CreateSegmentInput): Promise<SavedSegment>;
+  replace(input: SavedSegment): Promise<SavedSegment>;
 }

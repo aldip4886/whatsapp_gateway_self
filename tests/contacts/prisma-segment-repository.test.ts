@@ -29,7 +29,10 @@ describe("PrismaSegmentRepository", () => {
       $transaction: async (callback: (transaction: unknown) => unknown) => callback({
         tag: { findMany: async (request: unknown) => { requests.push({ tags: request }); return []; } },
         contactGroup: { findMany: async (request: unknown) => { requests.push({ groups: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }]; } },
-        contactSegment: { update: async (request: unknown) => { requests.push({ segment: request }); return { id: "segment-1", organizationId: "org-1", name: "Webinar 2027", key: "webinar 2027", match: "ANY", tags: [], groups: [{ groupId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }] }; } },
+        contactSegment: {
+          findFirst: async (request: unknown) => { requests.push({ existing: request }); return { id: "segment-1" }; },
+          update: async (request: unknown) => { requests.push({ segment: request }); return { id: "segment-1", organizationId: "org-1", name: "Webinar 2027", key: "webinar 2027", match: "ANY", tags: [], groups: [{ groupId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }] }; },
+        },
       }),
     } as never);
 
@@ -43,5 +46,6 @@ describe("PrismaSegmentRepository", () => {
       groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
     })).resolves.toMatchObject({ id: "segment-1", groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] });
     expect(requests).toHaveLength(3);
+    expect(requests).toContainEqual({ existing: { where: { id: "segment-1", organizationId: "org-1" }, select: { id: true } } });
   });
 });
