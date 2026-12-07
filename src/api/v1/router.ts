@@ -200,17 +200,23 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const body = await parseJson(request);
       const hasContactIds = Array.isArray(body.contactIds);
       const hasTagIds = Array.isArray(body.tagIds);
-      if (typeof body.name !== "string" || typeof body.senderId !== "string" || hasContactIds === hasTagIds) {
-        return json({ error: "name, senderId, and exactly one of contactIds or tagIds are required" }, 400);
+      const hasGroupIds = Array.isArray(body.groupIds);
+      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds);
+      if (typeof body.name !== "string" || typeof body.senderId !== "string" || audienceSources !== 1) {
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, or groupIds are required" }, 400);
       }
-      const audienceIds = (hasContactIds ? body.contactIds : body.tagIds) as unknown[];
+      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : body.groupIds) as unknown[];
       if (!audienceIds.every((id: unknown) => typeof id === "string")) return json({ error: "Audience IDs must be strings" }, 400);
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
       const draft = await dependencies.campaigns.createDraft(context, {
         name: body.name,
         senderId: body.senderId,
-        ...(hasContactIds ? { contactIds: audienceIds as string[] } : { tagIds: audienceIds as string[] }),
+        ...(hasContactIds
+          ? { contactIds: audienceIds as string[] }
+          : hasTagIds
+            ? { tagIds: audienceIds as string[] }
+            : { groupIds: audienceIds as string[] }),
         message,
       });
       return json(draft, 201);
