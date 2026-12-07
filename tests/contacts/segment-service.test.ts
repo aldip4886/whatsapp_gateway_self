@@ -37,4 +37,32 @@ describe("SegmentService", () => {
     await service.create(manager, { name: "Webinar", match: "ANY", tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"] });
     expect(events).toEqual([expect.objectContaining({ type: "contact.segment.created", organizationId: "org-1" })]);
   });
+
+  it("replaces an existing saved segment rule set and audits the change", async () => {
+    const writes: unknown[] = [];
+    const events: unknown[] = [];
+    const service = new SegmentService(
+      {
+        create: async () => { throw new Error("not expected"); },
+        replace: async (input) => { writes.push(input); return { ...input }; },
+      },
+      { record: async (event) => { events.push(event); } },
+    );
+
+    await expect(service.update(manager, "segment-1", {
+      name: " Webinar 2027 ",
+      match: "ANY",
+      groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+    })).resolves.toMatchObject({ key: "webinar 2027", match: "ANY" });
+    expect(writes).toEqual([{
+      id: "segment-1",
+      organizationId: "org-1",
+      name: "Webinar 2027",
+      key: "webinar 2027",
+      match: "ANY",
+      tagIds: [],
+      groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+    }]);
+    expect(events).toEqual([expect.objectContaining({ type: "contact.segment.updated", organizationId: "org-1" })]);
+  });
 });
