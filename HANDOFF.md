@@ -18,7 +18,8 @@
 - Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
 - `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. Delayed job execution remains in issue #6.
 - `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
-- `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, or `groupIds`; tag and group audiences resolve active organization contacts before snapshot persistence.
+- `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, `groupIds`, or `segmentIds`; each audience resolves active organization contacts before snapshot persistence.
+- `POST /api/v1/segments` stores an audited, organization-scoped tag/group rule with `ANY` or `ALL` semantics. Campaign drafts also accept `segmentIds`; each saved segment resolves active organization contacts before snapshot persistence.
 
 ## Validation
 
@@ -35,9 +36,10 @@
 - Apply migrations `0008_contact_imports`, `0009_message_templates`, and `0010_campaign_schedule` only through the coordinated deployment process.
 - Apply migration `0011_contact_tags` through the coordinated deployment process.
 - Apply migration `0012_contact_groups` through the coordinated deployment process.
+- Apply migration `0013_contact_segments` through the coordinated deployment process.
 
 ## Next work
 
 - Add authenticated template catalog UI and provider synchronization.
 - Link preview bodies to synchronized provider template content.
-- Add saved/filter segments using the same audience resolver boundary.
+- Add saved segment editing and contact-field filter rules using the same audience resolver boundary.

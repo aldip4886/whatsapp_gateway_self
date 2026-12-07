@@ -1,0 +1,22 @@
+# Saved segment audience TDD evidence
+
+Source: issue #5 saved/filter-based campaign audience acceptance criterion.
+
+## Journeys
+
+1. A campaign manager creates an organization-scoped saved segment from tag and group rules.
+2. A campaign manager targets a saved segment and receives an immutable recipient snapshot.
+
+| Guarantee | Test target | Result |
+| --- | --- | --- |
+| Segment names normalize, require `contact:write`, and audit creation | `tests/contacts/segment-service.test.ts` | PASS |
+| Referenced tags and groups must belong to the caller organization before persistence | `tests/contacts/prisma-segment-repository.test.ts` | PASS |
+| Segment creation is available through the authorized HTTP API | `tests/api/router.test.ts` | PASS |
+| A segment with `ALL` rules resolves active contacts before snapshot creation | `tests/campaigns/prisma-campaign-draft-repository.test.ts` | PASS |
+| Campaign API accepts exactly one saved segment audience source | `tests/campaigns/campaign-authoring.test.ts`, `tests/api/router.test.ts` | PASS |
+
+RED: the segment service and repository module imports initially failed. The segment API returned HTTP 404. Campaign authoring rejected `segmentIds`; campaign persistence sent them to the empty direct-contact resolver; the campaign API returned HTTP 400.
+
+GREEN: `npm run typecheck; npm test -- --run tests/api/router.test.ts tests/campaigns/campaign-authoring.test.ts tests/campaigns/prisma-campaign-draft-repository.test.ts tests/contacts/segment-service.test.ts tests/contacts/prisma-segment-repository.test.ts` passed 33 tests.
+
+Coverage: no coverage script is configured. Full-suite evidence is recorded after release validation.

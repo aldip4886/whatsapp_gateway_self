@@ -104,9 +104,12 @@ Schedule a draft with `POST /api/v1/campaigns/:id/schedule` and a future ISO
 
 Assign a contact tag with `POST /api/v1/contacts/:id/tags` using a `name`.
 Assign a contact to a group with `POST /api/v1/contacts/:id/groups` using a
-`name`. Create a campaign with exactly one audience source: `contactIds`,
-`tagIds`, or `groupIds`. Tag and group audiences resolve active contacts in the
-authorized organization before their recipient snapshot is written.
+`name`. Create a saved segment with `POST /api/v1/segments`; it accepts a
+`name`, `match` (`ANY` or `ALL`), and one or more `tagIds` or `groupIds`.
+Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
+`groupIds`, or `segmentIds`. Tag, group, and segment audiences resolve active
+contacts in the authorized organization before their recipient snapshot is
+written.
 
 Preview a personalized template body with `POST /api/v1/campaigns/preview`.
 It accepts `body` plus string `variables`, returns `rendered`, and lists each
