@@ -149,6 +149,20 @@ describe("v1 API router", () => {
     expect(segmentInput).toMatchObject({ match: "ALL", tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"] });
   });
 
+  it("updates a saved segment through an authorized route", async () => {
+    let segmentInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/segments/segment-1", {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Webinar 2027", match: "ANY", groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] }),
+    }), {
+      ...dependencies(),
+      segments: { update: async (_context: AuthorizationContext, segmentId: string, input: unknown) => { segmentInput = { segmentId, input }; return { id: segmentId, organizationId: "org-1", ...input as object }; } } as never,
+    });
+
+    expect(response.status).toBe(200);
+    expect(segmentInput).toMatchObject({ segmentId: "segment-1", input: { match: "ANY" } });
+  });
+
   it("updates a template catalog entry through an authorized route", async () => {
     let catalogInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/welcome_v2", {
