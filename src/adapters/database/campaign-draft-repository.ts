@@ -11,6 +11,8 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
         ? await contactsForTags(transaction, input.organizationId, input.tagIds)
         : input.groupIds && input.groupIds.length > 0
           ? await contactsForGroups(transaction, input.organizationId, input.groupIds)
+          : input.segmentIds && input.segmentIds.length > 0
+            ? await contactsForSegments(transaction, input.organizationId, input.segmentIds)
         : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
       if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
 
@@ -31,6 +33,30 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+}
+
+async function contactsForSegments(
+  transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
+  organizationId: string,
+  segmentIds: readonly string[],
+) {
+  const segments = await transaction.contactSegment.findMany({
+    where: { organizationId, id: { in: [...segmentIds] } },
+    select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+  });
+  if (segments.length !== segmentIds.length) throw new Error("One or more segments were not found in the authorized organization.");
+  const rules = segments.map((segment) => {
+    const conditions = [
+      ...segment.tags.map(({ tagId }) => ({ tags: { some: { tagId } } })),
+      ...segment.groups.map(({ groupId }) => ({ groups: { some: { groupId } } })),
+    ];
+    if (conditions.length === 0) throw new Error("Saved segment must contain at least one rule.");
+    return segment.match === "ALL" ? { AND: conditions } : { OR: conditions };
+  });
+  return transaction.contact.findMany({
+    where: { organizationId, deletedAt: null, OR: rules },
+    select: { id: true, phoneE164: true },
+  });
 }
 
 async function contactsForGroups(transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0], organizationId: string, groupIds: readonly string[]) {
