@@ -111,6 +111,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(await dependencies.segments.create(context, body), 201);
     }
 
+    const segmentMatch = url.pathname.match(/^\/api\/v1\/segments\/([^/]+)$/);
+    if (request.method === "PATCH" && segmentMatch && dependencies.segments) {
+      const body = await parseJson(request);
+      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds or groupIds are required" }, 400);
+      return json(await dependencies.segments.update(context, segmentMatch[1]!, body), 200);
+    }
+
     if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {
       const metrics = await dependencies.analytics.report(context, analyticsFilter(url));
       return json({ campaigns: metrics });
