@@ -100,4 +100,28 @@ describe("CampaignAuthoringService", () => {
     await expect(service.createDraft(context, { name: "Saved segment", senderId, segmentIds: [segmentId], message: { kind: "text", body: "Hello" } })).resolves.toMatchObject({ id: "campaign-1" });
     expect(created).toEqual([expect.objectContaining({ segmentIds: [segmentId] })]);
   });
+
+  it("updates a draft and audits its replacement audience snapshot", async () => {
+    const writes: unknown[] = [];
+    const events: unknown[] = [];
+    const service = new CampaignAuthoringService(
+      {
+        createDraft: async () => { throw new Error("not expected"); },
+        updateDraft: async (id, input) => { writes.push({ id, input }); return { id, organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 2, approvalThreshold: input.approvalThreshold }; },
+      },
+      { record: async (event) => { events.push(event); } }, 1_000, senderId,
+    );
+
+    await expect(service.updateDraft(context, "campaign-1", {
+      name: "Updated audience",
+      senderId,
+      groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"],
+      message: { kind: "text", body: "Updated" },
+    })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 2 });
+    expect(writes).toEqual([expect.objectContaining({ id: "campaign-1", input: expect.objectContaining({ groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] }) })]);
+    expect(events).toEqual([
+      expect.objectContaining({ type: "campaign.draft.updated" }),
+      expect.objectContaining({ type: "campaign.audience.snapshotted", payload: expect.objectContaining({ recipientCount: 2 }) }),
+    ]);
+  });
 });
