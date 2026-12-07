@@ -209,11 +209,12 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const hasContactIds = Array.isArray(body.contactIds);
       const hasTagIds = Array.isArray(body.tagIds);
       const hasGroupIds = Array.isArray(body.groupIds);
-      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds);
+      const hasSegmentIds = Array.isArray(body.segmentIds);
+      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds) + Number(hasSegmentIds);
       if (typeof body.name !== "string" || typeof body.senderId !== "string" || audienceSources !== 1) {
-        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, or groupIds are required" }, 400);
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds are required" }, 400);
       }
-      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : body.groupIds) as unknown[];
+      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : hasGroupIds ? body.groupIds : body.segmentIds) as unknown[];
       if (!audienceIds.every((id: unknown) => typeof id === "string")) return json({ error: "Audience IDs must be strings" }, 400);
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
@@ -224,7 +225,9 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
           ? { contactIds: audienceIds as string[] }
           : hasTagIds
             ? { tagIds: audienceIds as string[] }
-            : { groupIds: audienceIds as string[] }),
+            : hasGroupIds
+              ? { groupIds: audienceIds as string[] }
+              : { segmentIds: audienceIds as string[] }),
         message,
       });
       return json(draft, 201);
