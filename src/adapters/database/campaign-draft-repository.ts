@@ -7,14 +7,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
 
   async createDraft(input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
     return this.database.$transaction(async (transaction) => {
-      const contacts = input.tagIds && input.tagIds.length > 0
-        ? await contactsForTags(transaction, input.organizationId, input.tagIds)
-        : input.groupIds && input.groupIds.length > 0
-          ? await contactsForGroups(transaction, input.organizationId, input.groupIds)
-          : input.segmentIds && input.segmentIds.length > 0
-            ? await contactsForSegments(transaction, input.organizationId, input.segmentIds)
-        : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
-      if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
+      const contacts = await contactsForAudience(transaction, input);
 
       const campaign = await transaction.campaign.create({
         data: {
@@ -33,6 +26,44 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+
+  async updateDraft(campaignId: string, input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
+    return this.database.$transaction(async (transaction) => {
+      const existing = await transaction.campaign.findFirst({ where: { id: campaignId, organizationId: input.organizationId }, select: { id: true, state: true } });
+      if (!existing) throw new Error("Campaign was not found in the authorized organization.");
+      if (existing.state !== "DRAFT") throw new Error("Only DRAFT campaigns can be edited.");
+      const contacts = await contactsForAudience(transaction, input);
+      const campaign = await transaction.campaign.update({
+        where: { id: campaignId },
+        data: {
+          name: input.name,
+          senderId: input.senderId,
+          message: input.message as Prisma.InputJsonObject,
+          approvalThreshold: input.approvalThreshold,
+          approved: false,
+          recipients: { deleteMany: {}, create: contacts.map((contact) => ({ recipientId: contact.id, phoneE164: contact.phoneE164 })) },
+        },
+        select: { id: true, organizationId: true, name: true, senderId: true, state: true, approvalThreshold: true },
+      });
+      if (campaign.state !== "DRAFT") throw new Error("Only DRAFT campaigns can be edited.");
+      return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
+    });
+  }
+}
+
+async function contactsForAudience(
+  transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
+  input: Parameters<CampaignDraftRepository["createDraft"]>[0],
+) {
+  const contacts = input.tagIds && input.tagIds.length > 0
+    ? await contactsForTags(transaction, input.organizationId, input.tagIds)
+    : input.groupIds && input.groupIds.length > 0
+      ? await contactsForGroups(transaction, input.organizationId, input.groupIds)
+      : input.segmentIds && input.segmentIds.length > 0
+        ? await contactsForSegments(transaction, input.organizationId, input.segmentIds)
+        : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
+  if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
+  return contacts;
 }
 
 async function contactsForSegments(
