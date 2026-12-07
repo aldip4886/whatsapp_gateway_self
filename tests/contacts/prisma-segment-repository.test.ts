@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { PrismaSegmentRepository } from "../../src/adapters/database/segment-repository.js";
+
+describe("PrismaSegmentRepository", () => {
+  it("stores organization-scoped tag and group rules transactionally", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaSegmentRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        tag: { findMany: async (request: unknown) => { requests.push({ tags: request }); return [{ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }]; } },
+        contactGroup: { findMany: async (request: unknown) => { requests.push({ groups: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }]; } },
+        contactSegment: { create: async (request: unknown) => { requests.push({ segment: request }); return { id: "segment-1", organizationId: "org-1", name: "Webinar", key: "webinar", match: "ALL", tags: [{ tagId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }], groups: [{ groupId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }] }; } },
+      }),
+    } as never);
+
+    await expect(repository.create({
+      organizationId: "org-1",
+      name: "Webinar",
+      key: "webinar",
+      match: "ALL",
+      tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"],
+      groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
+    })).resolves.toMatchObject({ id: "segment-1", tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"], groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] });
+    expect(requests).toHaveLength(3);
+  });
+});
