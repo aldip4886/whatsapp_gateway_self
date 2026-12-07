@@ -47,4 +47,27 @@ describe("PrismaCampaignDraftRepository", () => {
     expect(requests[0]).toEqual({ groups: { where: { organizationId: "org-1", id: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } }, select: { id: true } } });
     expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, groups: { some: { groupId: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } } } }, select: { id: true, phoneE164: true } } });
   });
+
+  it("resolves an active saved segment with ALL rules into an immutable snapshot", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaCampaignDraftRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        contactSegment: { findMany: async (request: unknown) => { requests.push({ segments: request }); return [{ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", match: "ALL", tags: [{ tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" }], groups: [{ groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" }] }]; } },
+        contact: { findMany: async (request: unknown) => { requests.push({ contacts: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+628120000001" }]; } },
+        campaign: { create: async (request: { data: unknown }) => { requests.push({ campaign: request }); return { id: "campaign-1", organizationId: "org-1", name: "Segment audience", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }; } },
+      }),
+    } as never);
+
+    await expect(repository.createDraft({
+      organizationId: "org-1",
+      name: "Segment audience",
+      senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      approvalThreshold: 1000,
+      segmentIds: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"],
+      message: { kind: "text", body: "Hello" },
+    })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
+
+    expect(requests[0]).toEqual({ segments: { where: { organizationId: "org-1", id: { in: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] } }, select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, OR: [{ AND: [{ tags: { some: { tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" } } }, { groups: { some: { groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" } } }] }] }, select: { id: true, phoneE164: true } } });
+  });
 });
