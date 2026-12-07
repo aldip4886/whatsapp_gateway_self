@@ -16,6 +16,7 @@
 - Public contact routes: preview `POST /api/v1/contacts/import/previews`, commit `POST /api/v1/contacts/import/previews/:id/commit`, list `GET /api/v1/contacts`, delete `DELETE /api/v1/contacts/:id`.
 - Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
 - Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
+- `PATCH /api/v1/campaigns/:id` edits only an authorized `DRAFT` campaign. It revalidates the full message and audience, atomically replaces recipients, clears prior approval, and audits the new snapshot.
 - `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. Delayed job execution remains in issue #6.
 - `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
 - `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, `groupIds`, or `segmentIds`; each audience resolves active organization contacts before snapshot persistence.
@@ -44,3 +45,4 @@
 - Add authenticated template catalog UI and provider synchronization.
 - Link preview bodies to synchronized provider template content.
 - Add contact-field filter rules using the saved-segment audience resolver boundary.
+- Add campaign DRAFT edit UI and contact-field filter rules using the saved-segment audience resolver boundary.

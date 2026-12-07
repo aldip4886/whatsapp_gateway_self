@@ -112,6 +112,11 @@ payload. Create a campaign with exactly one audience source: `contactIds`, `tagI
 contacts in the authorized organization before their recipient snapshot is
 written.
 
+Edit a campaign draft with `PATCH /api/v1/campaigns/:id` using the same
+payload as creation. Only a `DRAFT` campaign in the authorized organization can
+be edited. The operation replaces its recipient snapshot atomically and clears
+any earlier approval.
+
 Preview a personalized template body with `POST /api/v1/campaigns/preview`.
 It accepts `body` plus string `variables`, returns `rendered`, and lists each
 unresolved placeholder once in `missingVariables`.
