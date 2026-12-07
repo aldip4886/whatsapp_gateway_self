@@ -11,6 +11,7 @@ import type { ConsentService } from "../../modules/contacts/application/consent-
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
 import type { TagService } from "../../modules/contacts/application/tag-service.js";
 import type { GroupService } from "../../modules/contacts/application/group-service.js";
+import type { SegmentService } from "../../modules/contacts/application/segment-service.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
@@ -33,6 +34,7 @@ export type ApiDependencies = {
   contactImports?: ContactImportService;
   tags?: TagService;
   groups?: GroupService;
+  segments?: SegmentService;
   templates?: Pick<TemplateCatalog, "upsertAuthorized">;
 };
 
@@ -101,6 +103,12 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const body = await parseJson(request);
       if (typeof body.name !== "string") return json({ error: "name is required" }, 400);
       return json(await dependencies.groups.addMember(context, contactGroupMatch[1]!, body.name), 201);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/segments" && dependencies.segments) {
+      const body = await parseJson(request);
+      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds or groupIds are required" }, 400);
+      return json(await dependencies.segments.create(context, body), 201);
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/analytics/campaigns" && dependencies.analytics) {
@@ -269,6 +277,15 @@ function isTemplateUpdate(value: Record<string, unknown>): value is {
     && (value.status === "APPROVED" || value.status === "PENDING" || value.status === "REJECTED" || value.status === "PAUSED")
     && Array.isArray(value.variables)
     && value.variables.every((item) => typeof item === "string");
+}
+
+function isSegmentCreate(value: Record<string, unknown>): value is {
+  name: string; match: "ANY" | "ALL"; tagIds?: string[]; groupIds?: string[];
+} {
+  return typeof value.name === "string"
+    && (value.match === "ANY" || value.match === "ALL")
+    && (value.tagIds === undefined || Array.isArray(value.tagIds) && value.tagIds.every((item) => typeof item === "string"))
+    && (value.groupIds === undefined || Array.isArray(value.groupIds) && value.groupIds.every((item) => typeof item === "string"));
 }
 
 function campaignMessage(value: unknown): OutboundMessage | undefined {
