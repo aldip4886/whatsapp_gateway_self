@@ -279,6 +279,25 @@ describe("v1 API router", () => {
     expect(draftInput).toMatchObject({ segmentIds: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] });
   });
 
+  it("updates a campaign draft through the API", async () => {
+    let draftInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/campaign-1", {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: "Updated campaign",
+        senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"],
+        message: { kind: "text", body: "Updated" },
+      }),
+    }), {
+      ...dependencies(),
+      campaigns: { updateDraft: async (_context: AuthorizationContext, campaignId: string, input: unknown) => { draftInput = { campaignId, input }; return { id: campaignId }; } } as never,
+    });
+
+    expect(response.status).toBe(200);
+    expect(draftInput).toMatchObject({ campaignId: "campaign-1", input: { groupIds: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } });
+  });
+
   it("creates a contact import preview from bounded base64 input", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts/import/previews", {
