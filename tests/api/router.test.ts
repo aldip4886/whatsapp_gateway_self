@@ -149,6 +149,16 @@ describe("v1 API router", () => {
     expect(segmentInput).toMatchObject({ match: "ALL", tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"] });
   });
 
+  it("lists saved segments through an authorized route", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/segments"), {
+      ...dependencies(),
+      segments: { list: async () => [{ id: "segment-1", organizationId: "org-1", name: "Webinar", key: "webinar", match: "ANY", tagIds: [], groupIds: [] }] } as never,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject([{ id: "segment-1", name: "Webinar" }]);
+  });
+
   it("updates a saved segment through an authorized route", async () => {
     let segmentInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/segments/segment-1", {
