@@ -4,6 +4,15 @@ import type { DatabaseClient } from "./prisma-client.js";
 export class PrismaSegmentRepository implements SegmentRepository {
   constructor(private readonly database: DatabaseClient) {}
 
+  async list(organizationId: string) {
+    const segments = await this.database.contactSegment.findMany({
+      where: { organizationId },
+      orderBy: { name: "asc" },
+      select: { id: true, organizationId: true, name: true, key: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+    });
+    return segments.map((segment) => ({ ...segment, tagIds: segment.tags.map((tag) => tag.tagId), groupIds: segment.groups.map((group) => group.groupId) }));
+  }
+
   async create(input: Parameters<SegmentRepository["create"]>[0]) {
     return this.database.$transaction(async (transaction) => {
       const [tags, groups] = await Promise.all([

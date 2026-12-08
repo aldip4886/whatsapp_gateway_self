@@ -10,6 +10,7 @@ describe("SegmentService", () => {
     const service = new SegmentService({
       create: async (input) => { writes.push(input); return { id: "segment-1", ...input }; },
       replace: async () => { throw new Error("not expected"); },
+      list: async () => { throw new Error("not expected"); },
     });
 
     await expect(service.create(manager, {
@@ -31,7 +32,7 @@ describe("SegmentService", () => {
   it("audits saved segment creation", async () => {
     const events: unknown[] = [];
     const service = new SegmentService(
-      { create: async (input) => ({ id: "segment-1", ...input }), replace: async () => { throw new Error("not expected"); } },
+      { create: async (input) => ({ id: "segment-1", ...input }), replace: async () => { throw new Error("not expected"); }, list: async () => { throw new Error("not expected"); } },
       { record: async (event) => { events.push(event); } },
     );
 
@@ -46,6 +47,7 @@ describe("SegmentService", () => {
       {
         create: async () => { throw new Error("not expected"); },
         replace: async (input) => { writes.push(input); return { ...input }; },
+        list: async () => { throw new Error("not expected"); },
       },
       { record: async (event) => { events.push(event); } },
     );

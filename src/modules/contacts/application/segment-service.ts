@@ -10,6 +10,11 @@ type CreateSegmentRequest = Omit<CreateSegmentInput, "organizationId" | "key" | 
 export class SegmentService {
   constructor(private readonly repository: SegmentRepository, private readonly audit?: AuditWriter) {}
 
+  async list(context: AuthorizationContext): Promise<readonly SavedSegment[]> {
+    requirePermission(context, "contact:read");
+    return this.repository.list(context.organizationId);
+  }
+
   async create(context: AuthorizationContext, input: CreateSegmentRequest): Promise<SavedSegment> {
     requirePermission(context, "contact:write");
     const segmentInput = validateSegmentInput(context.organizationId, input);
