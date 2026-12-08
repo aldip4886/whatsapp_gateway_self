@@ -66,4 +66,16 @@ describe("SegmentService", () => {
     }]);
     expect(events).toEqual([expect.objectContaining({ type: "contact.segment.updated", organizationId: "org-1" })]);
   });
+
+  it("lists saved segments only within the authorized organization", async () => {
+    let organizationId: string | undefined;
+    const service = new SegmentService({
+      create: async () => { throw new Error("not expected"); },
+      replace: async () => { throw new Error("not expected"); },
+      list: async (id) => { organizationId = id; return [{ id: "segment-1", organizationId: id, name: "Webinar", key: "webinar", match: "ANY", tagIds: [], groupIds: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] }]; },
+    });
+
+    await expect(service.list(manager)).resolves.toHaveLength(1);
+    expect(organizationId).toBe("org-1");
+  });
 });
