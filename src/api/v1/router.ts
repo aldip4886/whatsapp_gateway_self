@@ -111,6 +111,10 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(await dependencies.segments.create(context, body), 201);
     }
 
+    if (request.method === "GET" && url.pathname === "/api/v1/segments" && dependencies.segments) {
+      return json(await dependencies.segments.list(context));
+    }
+
     const segmentMatch = url.pathname.match(/^\/api\/v1\/segments\/([^/]+)$/);
     if (request.method === "PATCH" && segmentMatch && dependencies.segments) {
       const body = await parseJson(request);
