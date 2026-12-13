@@ -38,6 +38,8 @@ import { SegmentService } from "../modules/contacts/application/segment-service.
 import { PrismaSegmentRepository } from "../adapters/database/segment-repository.js";
 import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
 import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
+import { TemplateSynchronizer } from "../modules/templates/application/template-sync.js";
+import { MetaTemplateSource } from "../adapters/whatsapp/meta-template-source.js";
 
 export type Application = { server: Server; close(): Promise<void> };
 
@@ -52,14 +54,18 @@ export function redisConnection(redisUrl: string): ConnectionOptions {
   };
 }
 
-export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string }): Application {
+export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string; templateProvider?: { accessToken: string; apiVersion: string; businessAccountId: string } }): Application {
   if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
   const database = createDatabaseClient();
   const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
   const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
   const consent = new PrismaConsentPolicy(database);
   const audit = new PrismaAuditWriter(database);
-  const templates = new TemplateCatalog(new PrismaTemplateRepository(database), audit);
+  const templateRepository = new PrismaTemplateRepository(database);
+  const templates = new TemplateCatalog(templateRepository, audit);
+  const templateSync = options.templateProvider
+    ? new TemplateSynchronizer(new MetaTemplateSource(options.templateProvider), templateRepository, audit)
+    : undefined;
   const campaignService = new CampaignService({
     preflight: {
       campaigns: new PrismaCampaignRepository(database),
@@ -108,6 +114,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     consent: consentService,
     contactImports: contactImportService,
     templates,
+    ...(templateSync ? { templateSync } : {}),
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },

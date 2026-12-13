@@ -1,6 +1,6 @@
 import type { DatabaseClient } from "./prisma-client.js";
 import type { Prisma } from "@prisma/client";
-import type { ApprovedTemplate, TemplateCatalogInput, TemplateManagementRepository } from "../../modules/templates/domain/types.js";
+import type { ApprovedTemplate, CatalogTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateSyncRepository } from "../../modules/templates/domain/types.js";
 
 function variablesFromJson(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
@@ -9,8 +9,16 @@ function variablesFromJson(value: unknown): readonly string[] {
   return value;
 }
 
-export class PrismaTemplateRepository implements TemplateManagementRepository {
+export class PrismaTemplateRepository implements TemplateManagementRepository, TemplateSyncRepository {
   constructor(private readonly database: DatabaseClient) {}
+
+  async list(organizationId: string): Promise<readonly CatalogTemplate[]> {
+    const templates = await this.database.messageTemplate.findMany({
+      where: { organizationId },
+      orderBy: [{ providerTemplateId: "asc" }, { language: "asc" }],
+    });
+    return templates.map((template) => ({ ...this.toDomain(template), name: template.name }));
+  }
 
   async findByProviderId(organizationId: string, providerTemplateId: string, language: string): Promise<ApprovedTemplate | null> {
     const template = await this.database.messageTemplate.findUnique({

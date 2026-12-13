@@ -21,6 +21,25 @@ export type TemplateCatalogInput = {
   variables: readonly string[];
 };
 
+export type CatalogTemplate = ApprovedTemplate & { name: string };
+
+export type ProviderTemplate = Omit<TemplateCatalogInput, "organizationId">;
+
+export type SkippedProviderTemplate = {
+  providerTemplateId: string;
+  language: string;
+  reason: string;
+};
+
+export interface TemplateSource {
+  listTemplates(): Promise<{ templates: readonly ProviderTemplate[]; skipped: readonly SkippedProviderTemplate[] }>;
+}
+
+export interface TemplateSyncRepository {
+  list(organizationId: string): Promise<readonly CatalogTemplate[]>;
+  upsert(input: TemplateCatalogInput): Promise<ApprovedTemplate>;
+}
+
 export interface TemplateRepository {
   findByProviderId(organizationId: string, providerTemplateId: string, language: string): Promise<ApprovedTemplate | null>;
 }

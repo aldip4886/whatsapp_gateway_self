@@ -8,6 +8,7 @@ export type AppConfig = {
   whatsappAccessToken?: string;
   whatsappSenderId?: string;
   whatsappPhoneNumberId?: string;
+  whatsappBusinessAccountId?: string;
   campaignApprovalThreshold: number;
 };
 
@@ -47,5 +48,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     ...(env.WHATSAPP_ACCESS_TOKEN?.trim() ? { whatsappAccessToken: env.WHATSAPP_ACCESS_TOKEN.trim() } : {}),
     ...(env.WHATSAPP_SENDER_ID?.trim() ? { whatsappSenderId: env.WHATSAPP_SENDER_ID.trim() } : {}),
     ...(env.WHATSAPP_PHONE_NUMBER_ID?.trim() ? { whatsappPhoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID.trim() } : {}),
+    ...(env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim() ? { whatsappBusinessAccountId: env.WHATSAPP_BUSINESS_ACCOUNT_ID.trim() } : {}),
   };
 }

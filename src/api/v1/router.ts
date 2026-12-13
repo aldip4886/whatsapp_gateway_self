@@ -14,6 +14,7 @@ import type { GroupService } from "../../modules/contacts/application/group-serv
 import type { SegmentService } from "../../modules/contacts/application/segment-service.js";
 import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
+import type { TemplateSynchronizer } from "../../modules/templates/application/template-sync.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
 import { renderTemplatePreview } from "../../modules/campaigns/application/message-preview.js";
@@ -37,6 +38,7 @@ export type ApiDependencies = {
   groups?: GroupService;
   segments?: SegmentService;
   templates?: Pick<TemplateCatalog, "upsertAuthorized">;
+  templateSync?: Pick<TemplateSynchronizer, "sync">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -139,6 +141,10 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/queues" && dependencies.queueOperations) {
       return json({ queues: await dependencies.queueOperations.snapshot(context) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/templates/sync" && dependencies.templateSync) {
+      return json(await dependencies.templateSync.sync(context), 200);
     }
 
     const templateMatch = url.pathname.match(/^\/api\/v1\/templates\/([^/]+)$/);
