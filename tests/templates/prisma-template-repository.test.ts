@@ -52,6 +52,23 @@ describe("PrismaTemplateRepository", () => {
     expect(requests[1]).toMatchObject({ change: { data: { snapshot: { body: "Hai {{1}}" } } } });
   });
 
+  it("stores and returns a named parameter format", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaTemplateRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        messageTemplate: {
+          findUnique: async () => null,
+          create: async (request: unknown) => { requests.push(request); return { ...row, parameterFormat: "NAMED", variables: ["first_name"] }; },
+        },
+        templateChange: { create: async () => ({}) },
+      }),
+    } as never);
+
+    await expect(repository.upsert({ organizationId: "org-1", providerTemplateId: "welcome_v2", name: "welcome_v2", language: "en", category: "UTILITY", status: "APPROVED", parameterFormat: "NAMED", variables: ["first_name"] }))
+      .resolves.toMatchObject({ parameterFormat: "NAMED" });
+    expect(requests[0]).toMatchObject({ data: { parameterFormat: "NAMED" } });
+  });
+
   it("versions each language variant of a template independently", async () => {
     const requests: unknown[] = [];
     const repository = new PrismaTemplateRepository({

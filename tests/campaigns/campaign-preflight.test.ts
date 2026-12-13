@@ -82,6 +82,20 @@ describe("CampaignPreflight", () => {
     expect(validated).toMatchObject({ templateId: "welcome_v2", language: "en" });
   });
 
+  it("rejects a template message whose parameter format no longer matches the catalog", async () => {
+    const preflight = createHarness({
+      campaigns: {
+        getForDispatch: async () => ({
+          ...campaign,
+          message: { kind: "template" as const, templateId: "welcome_v2", language: "id", variables: { first_name: "Ari" } },
+        }),
+      },
+      templates: { validateForDispatch: async () => ({ id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, parameterFormat: "NAMED" as const, variables: ["first_name"] }) },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({ code: "CAMPAIGN_TEMPLATE_INVALID" });
+  });
+
   it("rejects an unapproved template before it queues recipients", async () => {
     const preflight = createHarness({
       campaigns: {

@@ -59,6 +59,18 @@ describe("TemplateSynchronizer", () => {
     expect(writes).toEqual([expect.objectContaining({ body: "Hai {{1}}, selamat datang." })]);
   });
 
+  it("updates a variant when its parameter format changed", async () => {
+    const { synchronizer } = harness([provider({ parameterFormat: "NAMED", variables: ["first_name"] })], [stored({ variables: ["first_name"] })]);
+
+    await expect(synchronizer.sync(manager)).resolves.toMatchObject({ updated: 1 });
+  });
+
+  it("treats a missing parameter format as positional when comparing", async () => {
+    const { synchronizer } = harness([provider({ parameterFormat: "POSITIONAL" })], [stored({})]);
+
+    await expect(synchronizer.sync(manager)).resolves.toMatchObject({ unchanged: 1 });
+  });
+
   it("pauses sendable catalog entries that no longer exist at the provider", async () => {
     const { synchronizer, writes } = harness([], [stored({}), stored({ id: "t-2", language: "en", status: "REJECTED" }), stored({ id: "t-3", providerTemplateId: "old", name: "old", status: "PENDING" })]);
 

@@ -32,6 +32,61 @@ describe("MetaCloudApi", () => {
     })).resolves.toEqual({ providerMessageId: "wamid.template" });
   });
 
+  describe("template components", () => {
+    async function sentTemplate(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+      let sent: Record<string, unknown> = {};
+      const transport = vi.fn(async (_url: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body)).template;
+        return new Response(JSON.stringify({ messages: [{ id: "wamid.t" }] }), { status: 200 });
+      });
+      await new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport }).send({
+        senderPhoneId: "phone-1",
+        recipientPhoneE164: "+628120000001",
+        message: { kind: "template", templateId: "t", language: "id", ...message } as never,
+      });
+      return sent;
+    }
+
+    it("orders positional body parameters numerically", async () => {
+      await expect(sentTemplate({ variables: { "2": "B", "10": "J", "1": "A" } })).resolves.toMatchObject({
+        components: [{ type: "body", parameters: [{ type: "text", text: "A" }, { type: "text", text: "B" }, { type: "text", text: "J" }] }],
+      });
+    });
+
+    it("keeps legacy named catalog keys positional in insertion order", async () => {
+      await expect(sentTemplate({ variables: { firstName: "Ari", code: "X1" } })).resolves.toEqual({
+        name: "t",
+        language: { code: "id" },
+        components: [{ type: "body", parameters: [{ type: "text", text: "Ari" }, { type: "text", text: "X1" }] }],
+      });
+    });
+
+    it("sends named header and body parameters and URL button parameters", async () => {
+      await expect(sentTemplate({ parameterFormat: "NAMED", variables: { first_name: "Ari", "header.store": "Toko", "button.1": "abc" } })).resolves.toEqual({
+        name: "t",
+        language: { code: "id" },
+        components: [
+          { type: "header", parameters: [{ type: "text", parameter_name: "store", text: "Toko" }] },
+          { type: "body", parameters: [{ type: "text", parameter_name: "first_name", text: "Ari" }] },
+          { type: "button", sub_type: "url", index: "1", parameters: [{ type: "text", text: "abc" }] },
+        ],
+      });
+    });
+
+    it("sends a media header as a link", async () => {
+      await expect(sentTemplate({ variables: { "header.image": "https://cdn.example.test/promo.jpg", "1": "Ari" } })).resolves.toMatchObject({
+        components: [
+          { type: "header", parameters: [{ type: "image", image: { link: "https://cdn.example.test/promo.jpg" } }] },
+          { type: "body", parameters: [{ type: "text", text: "Ari" }] },
+        ],
+      });
+    });
+
+    it("omits components for a template without variables", async () => {
+      await expect(sentTemplate({ variables: {} })).resolves.toEqual({ name: "t", language: { code: "id" } });
+    });
+  });
+
   it("maps normalized document media without leaking provider fields", async () => {
     const transport = vi.fn(async (_url: string, init: RequestInit) => {
       expect(JSON.parse(String(init.body))).toMatchObject({

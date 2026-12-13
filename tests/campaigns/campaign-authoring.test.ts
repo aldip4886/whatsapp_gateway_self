@@ -61,6 +61,25 @@ describe("CampaignAuthoringService", () => {
     expect(validated).toMatchObject({ templateId: "welcome_v2", language: "id" });
   });
 
+  it("stores the catalog parameter format on a template message", async () => {
+    let created: { message?: unknown } = {};
+    const service = new CampaignAuthoringService(
+      { createDraft: async (input) => { created = input; return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; } },
+      { record: async () => {} },
+      1_000,
+      senderId,
+      { validateForDispatch: async () => ({ id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, parameterFormat: "NAMED" as const, variables: ["first_name"] }) },
+    );
+
+    await service.createDraft(context, {
+      name: "Welcome",
+      senderId,
+      contactIds: [contactId],
+      message: { kind: "template", templateId: "welcome_v2", language: "id", variables: { first_name: "Ari" } },
+    });
+    expect(created.message).toEqual({ kind: "template", templateId: "welcome_v2", language: "id", variables: { first_name: "Ari" }, parameterFormat: "NAMED" });
+  });
+
   it("accepts a tag audience and leaves recipient resolution to the repository", async () => {
     const created: unknown[] = [];
     const tagId = "cccccccc-cccc-cccc-cccc-cccccccccccc";

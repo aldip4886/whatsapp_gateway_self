@@ -42,6 +42,15 @@ describe("TemplateCatalog", () => {
     })).rejects.toMatchObject({ code: "TEMPLATE_NOT_APPROVED" } satisfies Partial<TemplateCatalogError>);
   });
 
+  it("rejects a media header variable that is not an HTTPS URL", async () => {
+    const catalog = new TemplateCatalog({ findByProviderId: async () => ({ ...approved, variables: ["header.image", "1"] }) });
+
+    await expect(catalog.validateForDispatch({ organizationId: "org-1", templateId: "welcome_v2", language: "id", variables: { "header.image": "http://cdn.example.test/a.jpg", "1": "Ari" } }))
+      .rejects.toMatchObject({ code: "TEMPLATE_VARIABLES_INVALID" });
+    await expect(catalog.validateForDispatch({ organizationId: "org-1", templateId: "welcome_v2", language: "id", variables: { "header.image": "https://cdn.example.test/a.jpg", "1": "Ari" } }))
+      .resolves.toMatchObject({ providerTemplateId: "welcome_v2" });
+  });
+
   it("rejects missing and unexpected variables", async () => {
     const catalog = new TemplateCatalog({ findByProviderId: async () => approved });
 

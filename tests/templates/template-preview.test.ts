@@ -16,6 +16,10 @@ describe("renderTemplatePreview", () => {
     });
   });
 
+  it("renders named placeholders that start with an underscore", () => {
+    expect(renderTemplatePreview("Kode {{_code}}", { _code: "X1" })).toEqual({ rendered: "Kode X1", missingVariables: [] });
+  });
+
   it("preserves missing placeholders and reports every missing variable once", () => {
     expect(renderTemplatePreview("Halo {{firstName}}, {{code}}, {{code}}.", {
       firstName: "Ari",
