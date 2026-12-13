@@ -15,4 +15,12 @@ describe("PrismaGroupRepository", () => {
     await expect(repository.addMember({ organizationId: "org-1", contactId: "contact-1", name: "Webinar", key: "webinar" })).resolves.toMatchObject({ id: "group-1", key: "webinar" });
     expect(requests).toHaveLength(3);
   });
+
+  it("lists organization groups by name", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaGroupRepository({ contactGroup: { findMany: async (request: unknown) => { requests.push(request); return [{ id: "group-1", organizationId: "org-1", name: "VIP", key: "vip" }]; } } } as never);
+
+    await expect(repository.list("org-1")).resolves.toEqual([{ id: "group-1", organizationId: "org-1", name: "VIP", key: "vip" }]);
+    expect(requests).toEqual([{ where: { organizationId: "org-1" }, orderBy: { name: "asc" }, select: { id: true, organizationId: true, name: true, key: true } }]);
+  });
 });

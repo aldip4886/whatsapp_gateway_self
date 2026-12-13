@@ -8,6 +8,7 @@ describe("GroupService", () => {
   it("adds a contact to a normalized organization group", async () => {
     const writes: unknown[] = [];
     const service = new GroupService({
+      list: async () => [],
       addMember: async (input) => { writes.push(input); return { id: "group-1", organizationId: input.organizationId, name: input.name, key: input.key }; },
     });
 
@@ -24,5 +25,17 @@ describe("GroupService", () => {
 
     await service.addMember(manager, "contact-1", "Webinar");
     expect(events).toEqual([expect.objectContaining({ type: "contact.group.member_added", organizationId: "org-1" })]);
+  });
+
+  it("lists groups of the caller organization for readers", async () => {
+    let organizationId: string | undefined;
+    const service = new GroupService({
+      list: async (id) => { organizationId = id; return [{ id: "group-1", organizationId: id, name: "VIP", key: "vip" }]; },
+      addMember: async () => { throw new Error("not expected"); },
+    });
+
+    await expect(service.list({ userId: "user-2", organizationId: "org-1", roles: ["ANALYST"] })).resolves.toEqual([{ id: "group-1", organizationId: "org-1", name: "VIP", key: "vip" }]);
+    expect(organizationId).toBe("org-1");
+    await expect(service.list({ userId: "u", organizationId: "org-1", roles: [] })).rejects.toThrow("Permission denied");
   });
 });

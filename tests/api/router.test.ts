@@ -233,6 +233,18 @@ describe("v1 API router", () => {
     expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"], body: "Halo {{firstName}}" });
   });
 
+  it("lists tags and groups for audience selection", async () => {
+    const extra = {
+      tags: { list: async () => [{ id: "tag-1", name: "VIP" }] },
+      groups: { list: async () => [{ id: "group-1", name: "Jakarta" }] },
+    } as never;
+    const tags = await handleApiRequest(new Request("http://localhost/api/v1/tags"), { ...dependencies(), ...extra as object });
+    const groups = await handleApiRequest(new Request("http://localhost/api/v1/groups"), { ...dependencies(), ...extra as object });
+
+    await expect(tags.json()).resolves.toEqual([{ id: "tag-1", name: "VIP" }]);
+    await expect(groups.json()).resolves.toEqual([{ id: "group-1", name: "Jakarta" }]);
+  });
+
   it("lists campaigns filtered by state", async () => {
     let query: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns?state=DRAFT"), {

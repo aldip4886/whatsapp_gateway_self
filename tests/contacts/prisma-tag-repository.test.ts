@@ -19,4 +19,12 @@ describe("PrismaTagRepository", () => {
       { contactTag: { where: { contactId_tagId: { contactId: "contact-1", tagId: "tag-1" } }, create: { contactId: "contact-1", tagId: "tag-1" }, update: {} } },
     ]);
   });
+
+  it("lists organization tags by name", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaTagRepository({ tag: { findMany: async (request: unknown) => { requests.push(request); return [{ id: "tag-1", organizationId: "org-1", name: "VIP", key: "vip" }]; } } } as never);
+
+    await expect(repository.list("org-1")).resolves.toEqual([{ id: "tag-1", organizationId: "org-1", name: "VIP", key: "vip" }]);
+    expect(requests).toEqual([{ where: { organizationId: "org-1" }, orderBy: { name: "asc" }, select: { id: true, organizationId: true, name: true, key: true } }]);
+  });
 });
