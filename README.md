@@ -84,6 +84,13 @@ authenticated session cookie. Set `API_ORIGIN` to the API origin for deployment.
 It supports CSV/XLSX selection, explicit phone/name mapping, bounded row
 preview, and retry-safe commit using the returned preview ID.
 
+`/campaigns` lists DRAFT campaigns and creates or edits one: name, sender ID,
+a text, approved-template, or media message (template variables are labelled
+by component and the body can be previewed), and exactly one audience source.
+Saving re-resolves the recipient snapshot and clears any earlier approval.
+`/segments` creates and edits saved segments with tag, group, and contact-field
+rules.
+
 `/templates` lists the template catalog (`GET /api/v1/templates`,
 `template:read`) with status, variables, and a body excerpt. Its sync button
 calls `POST /api/v1/templates/sync` and shows the counts plus each skipped
@@ -130,7 +137,11 @@ Assign a contact to a group with `POST /api/v1/contacts/:id/groups` using a
 `STARTS_WITH`, or `CONTAINS`; phone values include the leading `+`, for example
 `+6221`.
 Replace its complete rule set with `PATCH /api/v1/segments/:id` using the same
-payload. List available saved segments with `GET /api/v1/segments`. Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
+payload. List tags and groups with `GET /api/v1/tags` and `GET /api/v1/groups`
+(`contact:read`). List campaigns with `GET /api/v1/campaigns` (optional
+`?state=DRAFT`) and read one with `GET /api/v1/campaigns/:id`
+(`campaign:read`); each includes its message, recipient count, and the stored
+`audience` selection (`null` for campaigns created before it was stored). List available saved segments with `GET /api/v1/segments`. Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
 `groupIds`, or `segmentIds`. Tag, group, and segment audiences resolve active
 contacts in the authorized organization before their recipient snapshot is
 written.
