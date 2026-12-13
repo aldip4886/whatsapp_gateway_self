@@ -267,6 +267,13 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toMatchObject({ id: "campaign-1", audience: { source: "tags" } });
   });
 
+  it("explains that template sync needs Meta configuration when it is not set up", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/sync", { method: "POST" }), dependencies());
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Template synchronization is not configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID." });
+  });
+
   it("lists the template catalog through an authorized route", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates"), {
       ...dependencies(),

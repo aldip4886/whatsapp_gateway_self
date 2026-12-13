@@ -4,6 +4,7 @@ import {
   campaignPayloadFromForm,
   describeVariableKey,
   emptyCampaignForm,
+  orderedVariableKeys,
   withTemplate,
 } from "../../apps/web/lib/campaign-form.js";
 
@@ -71,6 +72,14 @@ describe("campaign form", () => {
     });
 
     expect(form).toMatchObject({ audienceSource: "tags", audienceIds: [], text: "Halo" });
+  });
+
+  it("orders variable fields as the catalog declares them, not as storage returned them", () => {
+    const form = { ...emptyCampaignForm(), templateId: "promo", templateLanguage: "id", variables: { discount: "20%", first_name: "Budi", "header.store": "Toko" } };
+    const catalog = [{ id: "t-1", providerTemplateId: "promo", name: "promo", language: "id", category: "MARKETING" as const, status: "APPROVED" as const, variables: ["header.store", "first_name", "discount"] }];
+
+    expect(orderedVariableKeys(form, catalog)).toEqual(["header.store", "first_name", "discount"]);
+    expect(orderedVariableKeys({ ...form, templateId: "gone" }, catalog)).toEqual(["discount", "first_name", "header.store"]);
   });
 
   it.each([

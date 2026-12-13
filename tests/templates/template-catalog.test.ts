@@ -8,6 +8,7 @@ const approved = {
   language: "id",
   category: "UTILITY" as const,
   status: "APPROVED" as const,
+  parameterFormat: "NAMED" as const,
   variables: ["firstName"] as const,
 };
 
@@ -92,6 +93,23 @@ describe("TemplateCatalog", () => {
 
     await expect(catalog.listAuthorized({ userId: "user-2", organizationId: "org-1", roles: ["ANALYST"] })).resolves.toEqual([{ ...approved, name: "welcome_v2" }]);
     expect(organizationId).toBe("org-1");
+  });
+
+  it("refuses to dispatch a positional template whose variables are not numbered", async () => {
+    const catalog = new TemplateCatalog({ findByProviderId: async () => ({ ...approved, parameterFormat: "POSITIONAL" as const, variables: ["firstName", "code"] }) });
+
+    await expect(catalog.validateForDispatch({ organizationId: "org-1", templateId: "welcome_v2", language: "id", variables: { firstName: "Ari", code: "X1" } }))
+      .rejects.toMatchObject({ code: "TEMPLATE_VARIABLES_INVALID", message: expect.stringContaining("numbered") });
+  });
+
+  it("rejects a positional catalog entry with named body variables", async () => {
+    const catalog = new TemplateCatalog({ findByProviderId: async () => null, upsert: async () => { throw new Error("not expected"); } });
+    const context = { userId: "user-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER" as const] };
+
+    await expect(catalog.upsertAuthorized(context, { providerTemplateId: "t", name: "t", language: "id", category: "UTILITY", status: "APPROVED", variables: ["firstName"] }))
+      .rejects.toThrow("Positional templates must use numbered variables");
+    await expect(catalog.upsertAuthorized(context, { providerTemplateId: "t", name: "t", language: "id", category: "UTILITY", status: "APPROVED", variables: ["header.image", "1", "button.0"] }))
+      .rejects.toThrow("not expected");
   });
 
   it("records a catalog change with an authorized campaign manager", async () => {
