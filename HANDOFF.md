@@ -52,5 +52,6 @@
 ## Next work
 
 - Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button).
-- Run the web pages against a local API with PostgreSQL and Redis, and apply migrations 0014–0018 there.
+- Declare `Campaign_state_scheduledAt_idx` (created by migration 0010) in `prisma/schema.prisma`; `prisma migrate diff` currently plans to drop it.
+- Verify the worker end to end with Redis: approve and dispatch a seeded draft once a Meta test number exists.
 - Expose the active sender ID (or a sender list) so the draft form need not ask for a UUID.

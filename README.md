@@ -53,6 +53,16 @@ For host-based development, start only infrastructure with
 `npm run db:generate`, apply migrations with `npm run db:migrate`, then run the
 API and worker separately with `npm run start:api` and `npm run start:worker`.
 
+To try the admin pages without Meta credentials, run `npm run db:seed:dev`
+after migrating. It refuses production and non-local database hosts, then
+creates a development organization, sender, tags, groups, six opted-in contacts,
+four approved templates, and a seven-day admin session. It prints
+`WHATSAPP_SENDER_ID` for the API and a `wgw_session` cookie value for the
+browser. Treat that cookie as a password: it is never stored in plain text.
+Start the web app from `apps/web` with `API_ORIGIN=http://localhost:3000 npx next dev -p 3001`.
+Without `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID`, the template
+sync button answers 503 and the seeded catalog stays as it is.
+
 ## Contact import API
 
 Create a preview before persisting contacts. `POST /api/v1/contacts/import/previews`
