@@ -190,6 +190,7 @@ model Campaign {
   replies          CampaignReply[]
 
   @@index([organizationId, state])
+  @@index([state, scheduledAt])
 }
 
 model CampaignReply {

@@ -11,6 +11,7 @@
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate deploy",
+    "db:drift": "prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code",
     "db:seed:dev": "tsx scripts/dev-seed.ts",
     "start:api": "tsx src/api/main.ts",
     "start:worker": "tsx src/workers/main.ts"
