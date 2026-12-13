@@ -22,6 +22,7 @@ describe("PrismaCampaignDraftRepository", () => {
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
 
     expect(requests[0]).toEqual({ tags: { where: { organizationId: "org-1", id: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } }, select: { id: true } } });
+    expect(requests[2]).toMatchObject({ campaign: { data: { audience: { source: "tags", ids: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } });
     expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, tags: { some: { tagId: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } }, select: { id: true, phoneE164: true } } });
   });
 
@@ -121,5 +122,6 @@ describe("PrismaCampaignDraftRepository", () => {
       message: { kind: "text", body: "Updated" },
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
     expect(requests).toContainEqual({ existing: { where: { id: "campaign-1", organizationId: "org-1" }, select: { id: true, state: true } } });
+    expect(requests).toContainEqual({ campaign: expect.objectContaining({ data: expect.objectContaining({ audience: { source: "contacts", ids: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] } }) }) });
   });
 });

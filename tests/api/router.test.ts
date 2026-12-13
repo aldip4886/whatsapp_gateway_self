@@ -233,6 +233,28 @@ describe("v1 API router", () => {
     expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"], body: "Halo {{firstName}}" });
   });
 
+  it("lists campaigns filtered by state", async () => {
+    let query: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns?state=DRAFT"), {
+      ...dependencies(),
+      campaignQueries: { list: async (_context: AuthorizationContext, input: unknown) => { query = input; return [{ id: "campaign-1", name: "Promo", state: "DRAFT" }]; } } as never,
+    });
+
+    expect(response.status).toBe(200);
+    expect(query).toEqual({ state: "DRAFT" });
+    await expect(response.json()).resolves.toMatchObject([{ id: "campaign-1" }]);
+  });
+
+  it("returns one campaign with its message and audience", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/campaign-1"), {
+      ...dependencies(),
+      campaignQueries: { get: async (_context: AuthorizationContext, id: string) => ({ id, name: "Promo", audience: { source: "tags", ids: ["t-1"] } }) } as never,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ id: "campaign-1", audience: { source: "tags" } });
+  });
+
   it("lists the template catalog through an authorized route", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates"), {
       ...dependencies(),
