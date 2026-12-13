@@ -12,6 +12,7 @@ import type { ContactImportService } from "../../modules/contacts/application/co
 import type { TagService } from "../../modules/contacts/application/tag-service.js";
 import type { GroupService } from "../../modules/contacts/application/group-service.js";
 import type { SegmentService } from "../../modules/contacts/application/segment-service.js";
+import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
@@ -107,7 +108,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
 
     if (request.method === "POST" && url.pathname === "/api/v1/segments" && dependencies.segments) {
       const body = await parseJson(request);
-      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds or groupIds are required" }, 400);
+      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds, groupIds, or fieldRules are required" }, 400);
       return json(await dependencies.segments.create(context, body), 201);
     }
 
@@ -118,7 +119,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     const segmentMatch = url.pathname.match(/^\/api\/v1\/segments\/([^/]+)$/);
     if (request.method === "PATCH" && segmentMatch && dependencies.segments) {
       const body = await parseJson(request);
-      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds or groupIds are required" }, 400);
+      if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds, groupIds, or fieldRules are required" }, 400);
       return json(await dependencies.segments.update(context, segmentMatch[1]!, body), 200);
     }
 
@@ -324,12 +325,19 @@ function isTemplateUpdate(value: Record<string, unknown>): value is {
 }
 
 function isSegmentCreate(value: Record<string, unknown>): value is {
-  name: string; match: "ANY" | "ALL"; tagIds?: string[]; groupIds?: string[];
+  name: string; match: "ANY" | "ALL"; tagIds?: string[]; groupIds?: string[]; fieldRules?: SegmentFieldRule[];
 } {
   return typeof value.name === "string"
     && (value.match === "ANY" || value.match === "ALL")
     && (value.tagIds === undefined || Array.isArray(value.tagIds) && value.tagIds.every((item) => typeof item === "string"))
-    && (value.groupIds === undefined || Array.isArray(value.groupIds) && value.groupIds.every((item) => typeof item === "string"));
+    && (value.groupIds === undefined || Array.isArray(value.groupIds) && value.groupIds.every((item) => typeof item === "string"))
+    && (value.fieldRules === undefined || Array.isArray(value.fieldRules) && value.fieldRules.every(isSegmentFieldRuleShape));
+}
+
+function isSegmentFieldRuleShape(value: unknown): value is SegmentFieldRule {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const rule = value as Record<string, unknown>;
+  return typeof rule.field === "string" && typeof rule.operator === "string" && typeof rule.value === "string";
 }
 
 function campaignMessage(value: unknown): OutboundMessage | undefined {

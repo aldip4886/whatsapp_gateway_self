@@ -1,5 +1,35 @@
-import type { SegmentRepository } from "../../modules/contacts/domain/segment.js";
+import type { SavedSegment, SegmentFieldRule, SegmentRepository } from "../../modules/contacts/domain/segment.js";
 import type { DatabaseClient } from "./prisma-client.js";
+
+const segmentSelect = {
+  id: true,
+  organizationId: true,
+  name: true,
+  key: true,
+  match: true,
+  tags: { select: { tagId: true } },
+  groups: { select: { groupId: true } },
+  fields: { select: { field: true, operator: true, value: true } },
+} as const;
+
+type SegmentRow = Omit<SavedSegment, "tagIds" | "groupIds" | "fieldRules"> & {
+  tags: readonly { tagId: string }[];
+  groups: readonly { groupId: string }[];
+  fields: readonly SegmentFieldRule[];
+};
+
+function toSavedSegment({ tags, groups, fields, ...segment }: SegmentRow): SavedSegment {
+  return {
+    ...segment,
+    tagIds: tags.map((tag) => tag.tagId),
+    groupIds: groups.map((group) => group.groupId),
+    fieldRules: fields.map(({ field, operator, value }) => ({ field, operator, value })),
+  };
+}
+
+function toFieldRow(rule: SegmentFieldRule): SegmentFieldRule {
+  return { field: rule.field, operator: rule.operator, value: rule.value };
+}
 
 export class PrismaSegmentRepository implements SegmentRepository {
   constructor(private readonly database: DatabaseClient) {}
@@ -8,9 +38,9 @@ export class PrismaSegmentRepository implements SegmentRepository {
     const segments = await this.database.contactSegment.findMany({
       where: { organizationId },
       orderBy: { name: "asc" },
-      select: { id: true, organizationId: true, name: true, key: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+      select: segmentSelect,
     });
-    return segments.map((segment) => ({ ...segment, tagIds: segment.tags.map((tag) => tag.tagId), groupIds: segment.groups.map((group) => group.groupId) }));
+    return segments.map(toSavedSegment);
   }
 
   async create(input: Parameters<SegmentRepository["create"]>[0]) {
@@ -29,10 +59,11 @@ export class PrismaSegmentRepository implements SegmentRepository {
           match: input.match,
           tags: { create: input.tagIds.map((tagId) => ({ tagId })) },
           groups: { create: input.groupIds.map((groupId) => ({ groupId })) },
+          fields: { create: input.fieldRules.map(toFieldRow) },
         },
-        select: { id: true, organizationId: true, name: true, key: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+        select: segmentSelect,
       });
-      return { ...segment, tagIds: segment.tags.map((tag) => tag.tagId), groupIds: segment.groups.map((group) => group.groupId) };
+      return toSavedSegment(segment);
     });
   }
 
@@ -54,10 +85,11 @@ export class PrismaSegmentRepository implements SegmentRepository {
           match: input.match,
           tags: { deleteMany: {}, create: input.tagIds.map((tagId) => ({ tagId })) },
           groups: { deleteMany: {}, create: input.groupIds.map((groupId) => ({ groupId })) },
+          fields: { deleteMany: {}, create: input.fieldRules.map(toFieldRow) },
         },
-        select: { id: true, organizationId: true, name: true, key: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+        select: segmentSelect,
       });
-      return { ...segment, tagIds: segment.tags.map((tag) => tag.tagId), groupIds: segment.groups.map((group) => group.groupId) };
+      return toSavedSegment(segment);
     });
   }
 }

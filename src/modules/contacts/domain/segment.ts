@@ -1,5 +1,17 @@
 export type SegmentMatch = "ANY" | "ALL";
 
+export const SEGMENT_FIELDS = ["name", "phoneE164"] as const;
+export type SegmentField = (typeof SEGMENT_FIELDS)[number];
+
+export const SEGMENT_FIELD_OPERATORS = ["EQUALS", "STARTS_WITH", "CONTAINS"] as const;
+export type SegmentFieldOperator = (typeof SEGMENT_FIELD_OPERATORS)[number];
+
+export type SegmentFieldRule = {
+  field: SegmentField;
+  operator: SegmentFieldOperator;
+  value: string;
+};
+
 export type SavedSegment = {
   id: string;
   organizationId: string;
@@ -8,6 +20,7 @@ export type SavedSegment = {
   match: SegmentMatch;
   tagIds: readonly string[];
   groupIds: readonly string[];
+  fieldRules: readonly SegmentFieldRule[];
 };
 
 export type CreateSegmentInput = Omit<SavedSegment, "id">;

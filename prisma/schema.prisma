@@ -28,6 +28,17 @@ enum SegmentMatch {
   ALL
 }
 
+enum SegmentField {
+  name
+  phoneE164
+}
+
+enum SegmentFieldOperator {
+  EQUALS
+  STARTS_WITH
+  CONTAINS
+}
+
 enum ContactImportStatus {
   PENDING
   COMMITTED
@@ -278,6 +289,7 @@ model ContactSegment {
   organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   tags           ContactSegmentTag[]
   groups         ContactSegmentGroup[]
+  fields         ContactSegmentField[]
 
   @@unique([organizationId, key])
   @@index([organizationId, name])
@@ -301,6 +313,17 @@ model ContactSegmentGroup {
 
   @@id([segmentId, groupId])
   @@index([groupId, segmentId])
+}
+
+model ContactSegmentField {
+  id        String               @id @default(uuid()) @db.Uuid
+  segmentId String               @db.Uuid
+  field     SegmentField
+  operator  SegmentFieldOperator
+  value     String
+  segment   ContactSegment       @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@unique([segmentId, field, operator, value])
 }
 
 model ContactImport {

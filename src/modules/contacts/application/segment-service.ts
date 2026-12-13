@@ -1,10 +1,21 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import type { AuditWriter } from "../../../platform/audit.js";
-import type { CreateSegmentInput, SavedSegment, SegmentRepository } from "../domain/segment.js";
+import {
+  SEGMENT_FIELDS,
+  SEGMENT_FIELD_OPERATORS,
+  type CreateSegmentInput,
+  type SavedSegment,
+  type SegmentFieldRule,
+  type SegmentRepository,
+} from "../domain/segment.js";
 
-type CreateSegmentRequest = Omit<CreateSegmentInput, "organizationId" | "key" | "tagIds" | "groupIds"> & {
+const MAX_FIELD_RULES = 20;
+const MAX_FIELD_VALUE_LENGTH = 100;
+
+type CreateSegmentRequest = Omit<CreateSegmentInput, "organizationId" | "key" | "tagIds" | "groupIds" | "fieldRules"> & {
   tagIds?: readonly string[];
   groupIds?: readonly string[];
+  fieldRules?: readonly SegmentFieldRule[];
 };
 
 export class SegmentService {
@@ -37,11 +48,29 @@ function validateSegmentInput(organizationId: string, input: CreateSegmentReques
   if (input.match !== "ANY" && input.match !== "ALL") throw new Error("Segment match must be ANY or ALL.");
   const tagIds = input.tagIds ?? [];
   const groupIds = input.groupIds ?? [];
-  if (tagIds.length + groupIds.length === 0) throw new Error("Segment must select at least one tag or group.");
+  const fieldRules = validateFieldRules(input.fieldRules ?? []);
+  if (tagIds.length + groupIds.length + fieldRules.length === 0) throw new Error("Segment must select at least one tag, group, or field rule.");
   if (tagIds.length > 100 || groupIds.length > 100) throw new Error("Segment can select at most 100 tags and 100 groups.");
   if (new Set(tagIds).size !== tagIds.length || new Set(groupIds).size !== groupIds.length) throw new Error("Segment rules cannot contain duplicate IDs.");
   if ([...tagIds, ...groupIds].some((id) => !isUuid(id))) throw new Error("Segment tag and group IDs must be UUIDs.");
-  return { organizationId, name, key: name.toLocaleLowerCase("id-ID"), match: input.match, tagIds, groupIds };
+  return { organizationId, name, key: name.toLocaleLowerCase("id-ID"), match: input.match, tagIds, groupIds, fieldRules };
+}
+
+function validateFieldRules(rules: readonly SegmentFieldRule[]): readonly SegmentFieldRule[] {
+  if (rules.length > MAX_FIELD_RULES) throw new Error(`Segment can select at most ${MAX_FIELD_RULES} field rules.`);
+  const normalized = rules.map(validateFieldRule);
+  const keys = normalized.map((rule) => `${rule.field}|${rule.operator}|${rule.field === "name" ? rule.value.toLocaleLowerCase("id-ID") : rule.value}`);
+  if (new Set(keys).size !== keys.length) throw new Error("Segment rules cannot contain duplicate field rules.");
+  return normalized;
+}
+
+function validateFieldRule(rule: SegmentFieldRule): SegmentFieldRule {
+  if (!SEGMENT_FIELDS.includes(rule.field)) throw new Error("Segment field must be name or phoneE164.");
+  if (!SEGMENT_FIELD_OPERATORS.includes(rule.operator)) throw new Error("Segment field operator must be EQUALS, STARTS_WITH, or CONTAINS.");
+  const value = typeof rule.value === "string" ? rule.value.trim().replace(/\s+/g, " ") : "";
+  if (!value || value.length > MAX_FIELD_VALUE_LENGTH) throw new Error(`Segment field value must contain between 1 and ${MAX_FIELD_VALUE_LENGTH} characters.`);
+  if (rule.field === "phoneE164" && !/^\+?\d{1,15}$/.test(value)) throw new Error("Phone field values must contain only digits with an optional leading +.");
+  return { field: rule.field, operator: rule.operator, value };
 }
 
 function isUuid(value: string): boolean {

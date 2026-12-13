@@ -1,6 +1,7 @@
 import type { CampaignDraftRepository } from "../../modules/campaigns/application/campaign-authoring.js";
 import type { DatabaseClient } from "./prisma-client.js";
 import type { Prisma } from "@prisma/client";
+import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
 
 export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
   constructor(private readonly database: DatabaseClient) {}
@@ -73,13 +74,14 @@ async function contactsForSegments(
 ) {
   const segments = await transaction.contactSegment.findMany({
     where: { organizationId, id: { in: [...segmentIds] } },
-    select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } },
+    select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } }, fields: { select: { field: true, operator: true, value: true } } },
   });
   if (segments.length !== segmentIds.length) throw new Error("One or more segments were not found in the authorized organization.");
   const rules = segments.map((segment) => {
     const conditions = [
       ...segment.tags.map(({ tagId }) => ({ tags: { some: { tagId } } })),
       ...segment.groups.map(({ groupId }) => ({ groups: { some: { groupId } } })),
+      ...segment.fields.map(contactFieldCondition),
     ];
     if (conditions.length === 0) throw new Error("Saved segment must contain at least one rule.");
     return segment.match === "ALL" ? { AND: conditions } : { OR: conditions };
@@ -88,6 +90,15 @@ async function contactsForSegments(
     where: { organizationId, deletedAt: null, OR: rules },
     select: { id: true, phoneE164: true },
   });
+}
+
+const FIELD_OPERATOR_FILTERS = { EQUALS: "equals", STARTS_WITH: "startsWith", CONTAINS: "contains" } as const;
+
+function contactFieldCondition(rule: SegmentFieldRule): Prisma.ContactWhereInput {
+  const filter = FIELD_OPERATOR_FILTERS[rule.operator];
+  return rule.field === "name"
+    ? { name: { [filter]: rule.value, mode: "insensitive" } }
+    : { phoneE164: { [filter]: rule.value } };
 }
 
 async function contactsForGroups(transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0], organizationId: string, groupIds: readonly string[]) {
