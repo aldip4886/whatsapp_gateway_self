@@ -61,8 +61,13 @@ after migrating. It refuses production and non-local database hosts, then
 creates a development organization, sender, tags, groups, six opted-in contacts,
 four approved templates, and a seven-day admin session. It prints
 `WHATSAPP_SENDER_ID` for the API and a `wgw_session` cookie value for the
-browser. Treat that cookie as a password: it is never stored in plain text.
-Start the web app from `apps/web` with `API_ORIGIN=http://localhost:3000 npx next dev -p 3001`.
+browser, and saves the cookie value to the git-ignored `.dev-session`. Treat
+that value as a password: the database keeps only its hash.
+Start the web app from `apps/web` with
+`DEV_LOGIN=1 API_ORIGIN=http://localhost:3000 npx next dev -p 3001 -H localhost`,
+then open `http://localhost:3001/dev-login` to sign in with that session. The
+route answers 404 unless the server runs `next dev` with `DEV_LOGIN=1` and the
+request uses a loopback host; `-H localhost` keeps the dev server off the LAN.
 Without `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID`, the template
 sync button answers 503 and the seeded catalog stays as it is.
 

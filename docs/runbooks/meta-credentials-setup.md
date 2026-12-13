@@ -219,7 +219,8 @@ template. Urutan ini sudah dijalankan berhasil pada 2026-12-13.
   `WHATSAPP_SENDER_ID`) dan webhook terverifikasi.
 - Nomor WhatsApp penerima sudah ada di daftar "To" pada halaman API Setup
   (langkah 2). Nomor tes Meta hanya bisa mengirim ke nomor di daftar itu.
-- Cookie sesi admin: nilai `wgw_session` yang dicetak `npm run db:seed:dev`.
+- Cookie sesi admin: nilai `wgw_session` yang dicetak `npm run db:seed:dev`
+  (juga tersimpan di file `.dev-session`).
 
 **1. Jalankan worker** di terminal ketiga dan biarkan terbuka. Worker inilah yang
 mengirim pesan ke Meta dan memproses status dari webhook:
@@ -233,7 +234,7 @@ bukan `curl.exe`, karena PowerShell 5.1 membuang tanda kutip di dalam JSON yang
 diteruskan ke program luar:
 
 ```powershell
-$session = "<nilai wgw_session dari npm run db:seed:dev>"
+$session = (Get-Content .dev-session).Trim()   # ditulis oleh npm run db:seed:dev
 $senderId = "<WHATSAPP_SENDER_ID>"
 $web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $web.Cookies.Add((New-Object System.Net.Cookie("wgw_session", $session, "/", "localhost")))
@@ -353,10 +354,19 @@ Halaman admin (opsional) dijalankan di terminal keempat:
 ```powershell
 cd apps/web
 $env:API_ORIGIN = "http://localhost:3000"
-npx next dev -p 3001
+$env:DEV_LOGIN = "1"
+npx next dev -p 3001 -H localhost
 ```
 
-lalu buka `http://localhost:3001`.
+lalu buka **http://localhost:3001/dev-login**. Halaman ini memasang cookie sesi
+admin dari `npm run db:seed:dev` dan membawa Anda ke halaman utama. Jika muncul
+"Sesi development belum ada", jalankan `npm run db:seed:dev` lalu muat ulang.
+Sesi berlaku 7 hari; setelah itu jalankan seed lagi.
+
+`/dev-login` sengaja hanya aktif di `next dev` dengan `DEV_LOGIN=1` dan lewat
+`localhost`; di production atau lewat alamat lain jawabannya 404. Opsi
+`-H localhost` membuat halaman admin tidak bisa dibuka dari komputer lain di
+jaringan yang sama.
 
 ### Memeriksa
 
