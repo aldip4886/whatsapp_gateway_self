@@ -42,3 +42,13 @@ without Meta credentials, using `npm run db:seed:dev` data.
 
 `npm run typecheck`, `npm test` (59 files, 263 tests), and `tsc --noEmit` in
 `apps/web` pass.
+
+## Follow-up fixes (same day)
+
+| Finding | Fix |
+| --- | --- |
+| Schema drift: undeclared `Campaign_state_scheduledAt_idx` and seven undeclared ID defaults | Index declared; migration `0019_align_id_defaults`; `npm run db:drift` exits 0 on the local and a fresh database (a6799aa) |
+| Draft form asked for a sender UUID | `GET /api/v1/senders` and a sender dropdown that preselects the only active sender; checked in the browser (8d1496f) |
+| No way to register a real Meta number | `npm run sender:register` confirms the number with Meta before writing (f03cf57). Checked on the local database: rerun reuses the sender, another organization is refused, and a fake token stops with Meta's 401 message without writing. |
+
+`npm test`: 62 files, 277 tests pass.

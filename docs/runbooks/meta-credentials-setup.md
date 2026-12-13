@@ -124,21 +124,59 @@ WHATSAPP_SENDER_ID=<UUID sender di database, lihat langkah 8>
 ## 8. Daftarkan nomor sebagai sender di database
 
 `WHATSAPP_SENDER_ID` adalah UUID baris `Sender` milik gateway, bukan ID dari
-Meta. Baris itu harus menyimpan `WHATSAPP_PHONE_NUMBER_ID` yang asli.
+Meta. Buat baris itu dengan skrip berikut setelah `npm run db:migrate`:
 
-Status: fungsi pemeriksa ke Meta (`src/adapters/whatsapp/meta-phone-numbers.ts`)
-sudah ada; skrip `npm run sender:register` yang memakainya untuk membuat baris
-sender **belum dibuat** (lihat HANDOFF). Sampai skrip itu ada, minta pengembang
-mendaftarkan sender.
+```powershell
+$env:ORGANIZATION_NAME = "Dev Organization"   # organisasi pemilik nomor
+npm run sender:register
+```
+
+Skrip membaca `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_API_VERSION`,
+`WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_PHONE_NUMBER_ID`, dan `DATABASE_URL`
+dari environment. Muat `.env` lebih dulu, misalnya dengan
+`node --env-file=.env node_modules/tsx/dist/cli.mjs scripts/register-sender.ts`.
+
+Yang dilakukan skrip:
+
+1. Bertanya ke Meta apakah phone number ID itu milik WABA tersebut. Jika token,
+   WABA ID, atau phone number ID salah, skrip berhenti dengan pesan dari Meta
+   dan **tidak menulis apa pun**.
+2. Membuat atau memperbarui organisasi, WABA, dan sender (aman dijalankan ulang).
+3. Mencetak `WHATSAPP_SENDER_ID=<uuid>`; salin ke `.env`.
+
+Untuk uji lokal dengan data seed, pakai `ORGANIZATION_NAME="Dev Organization"`
+agar sesi admin dari `npm run db:seed:dev` bisa melihat sender baru. Skrip akan
+memperingatkan bahwa "Dev Sender" masih aktif; di dropdown draft campaign, pilih
+sender dengan nomor asli.
 
 ## 9. Uji
 
-1. Template: buat template di **WhatsApp Manager → Message templates**, tunggu
-   status "Active/Approved", lalu klik "Sinkronkan dari Meta" di `/templates`.
-2. Penerima: tambahkan nomor WhatsApp Anda sebagai kontak dengan consent
-   `OPTED_IN` untuk sender asli.
-3. Buat draft di `/campaigns`, setujui, kirim, lalu periksa pesan masuk di HP dan
-   status webhook di log API.
+1. **Template.** Buat template di **WhatsApp Manager → Message templates**,
+   tunggu statusnya "Active", lalu klik "Sinkronkan dari Meta" di `/templates`.
+   Template uji `hello_world` (bahasa `en_US`) biasanya sudah tersedia.
+2. **Penerima.** Consent dicatat per sender, jadi kontak seed tidak berlaku untuk
+   nomor asli. Daftarkan nomor WhatsApp Anda (yang terdaftar di langkah 2) dan
+   catat consent-nya untuk sender asli. Dengan cookie sesi di `$session`:
+
+   ```powershell
+   $h = @("-H", "content-type: application/json", "-b", "wgw_session=$session")
+   curl.exe -s @h -d '{"phone":"+62812xxxxxxx","name":"Uji Saya"}' http://localhost:3000/api/v1/contacts
+   # pakai "id" dari jawaban di atas:
+   curl.exe -s @h -d '{"senderId":"<WHATSAPP_SENDER_ID>","status":"OPTED_IN","source":"manual-test","scope":"marketing"}' http://localhost:3000/api/v1/contacts/<id>/consent
+   ```
+
+3. **Kirim.** Jalankan API dan worker (`npm run start:api`, `npm run start:worker`).
+   Buat draft di `/campaigns` dengan sender asli, audiens "ID kontak" berisi
+   kontak tadi, lalu kirim:
+
+   ```powershell
+   curl.exe -s -X POST -b "wgw_session=$session" http://localhost:3000/api/v1/campaigns/<campaign-id>/dispatch
+   ```
+
+   Jika jawabannya meminta persetujuan (campaign di atas ambang
+   `CAMPAIGN_APPROVAL_THRESHOLD`), panggil dulu `POST .../<campaign-id>/approve`.
+4. **Periksa.** Pesan masuk di HP. Log API menerima webhook status
+   `sent` → `delivered` → `read`.
 
 ## Masalah umum
 

@@ -63,6 +63,11 @@ Start the web app from `apps/web` with `API_ORIGIN=http://localhost:3000 npx nex
 Without `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID`, the template
 sync button answers 503 and the seeded catalog stays as it is.
 
+To use a real Meta number, follow `docs/runbooks/meta-credentials-setup.md`.
+`npm run sender:register` asks Meta to confirm the phone number belongs to the
+business account, then registers it and prints `WHATSAPP_SENDER_ID`.
+`npm run db:drift` checks that a migrated database matches the Prisma schema.
+
 ## Contact import API
 
 Create a preview before persisting contacts. `POST /api/v1/contacts/import/previews`

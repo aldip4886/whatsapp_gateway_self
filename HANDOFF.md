@@ -53,4 +53,3 @@
 
 - Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button).
 - Verify the worker end to end with Redis: approve and dispatch a seeded draft once a Meta test number exists.
-- Add `npm run sender:register`: use `findBusinessPhoneNumber` to confirm the Meta IDs, then upsert the organization, WABA and Sender, and print the sender UUID (runbook `docs/runbooks/meta-credentials-setup.md` step 8).
