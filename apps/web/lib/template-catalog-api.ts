@@ -1,4 +1,4 @@
-import { apiErrorMessage } from "./api-error.js";
+import { requestJson } from "./http.js";
 
 export type TemplateStatus = "APPROVED" | "PENDING" | "REJECTED" | "PAUSED";
 export type TemplateCategory = "AUTHENTICATION" | "MARKETING" | "UTILITY";
@@ -24,14 +24,10 @@ export type TemplateSyncSummary = {
   skipped: readonly SkippedTemplate[];
 };
 
-export async function listTemplates(fetcher: typeof fetch = fetch): Promise<readonly CatalogTemplate[]> {
-  const response = await fetcher("/api/v1/templates", { credentials: "include" });
-  if (!response.ok) throw new Error(await apiErrorMessage(response, "Katalog template gagal dimuat."));
-  return (await response.json()) as readonly CatalogTemplate[];
+export function listTemplates(fetcher: typeof fetch = fetch): Promise<readonly CatalogTemplate[]> {
+  return requestJson("/api/v1/templates", {}, "Katalog template gagal dimuat.", fetcher);
 }
 
-export async function syncTemplates(fetcher: typeof fetch = fetch): Promise<TemplateSyncSummary> {
-  const response = await fetcher("/api/v1/templates/sync", { method: "POST", credentials: "include" });
-  if (!response.ok) throw new Error(await apiErrorMessage(response, "Sinkronisasi template gagal."));
-  return (await response.json()) as TemplateSyncSummary;
+export function syncTemplates(fetcher: typeof fetch = fetch): Promise<TemplateSyncSummary> {
+  return requestJson("/api/v1/templates/sync", { method: "POST" }, "Sinkronisasi template gagal.", fetcher);
 }
