@@ -182,6 +182,8 @@ model Campaign {
   scheduledAt       DateTime?
   queuedRecipientCount Int         @default(0)
   message          Json
+  /// The audience selection behind the recipient snapshot: { source, ids }.
+  audience         Json?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   recipients       CampaignRecipient[]

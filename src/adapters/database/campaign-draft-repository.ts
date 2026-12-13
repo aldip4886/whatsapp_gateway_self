@@ -2,6 +2,7 @@ import type { CampaignDraftRepository } from "../../modules/campaigns/applicatio
 import type { DatabaseClient } from "./prisma-client.js";
 import type { Prisma } from "@prisma/client";
 import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
+import type { CampaignAudience } from "../../modules/campaigns/domain/types.js";
 
 export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
   constructor(private readonly database: DatabaseClient) {}
@@ -16,6 +17,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
           name: input.name,
           senderId: input.senderId,
           message: input.message as Prisma.InputJsonObject,
+          audience: audienceOf(input) as Prisma.InputJsonObject,
           approvalThreshold: input.approvalThreshold,
           recipients: {
             create: contacts.map((contact) => ({ recipientId: contact.id, phoneE164: contact.phoneE164 })),
@@ -40,6 +42,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
           name: input.name,
           senderId: input.senderId,
           message: input.message as Prisma.InputJsonObject,
+          audience: audienceOf(input) as Prisma.InputJsonObject,
           approvalThreshold: input.approvalThreshold,
           approved: false,
           recipients: { deleteMany: {}, create: contacts.map((contact) => ({ recipientId: contact.id, phoneE164: contact.phoneE164 })) },
@@ -50,6 +53,14 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+}
+
+/** Mirrors the precedence contactsForAudience uses to pick the audience source. */
+function audienceOf(input: Parameters<CampaignDraftRepository["createDraft"]>[0]): CampaignAudience {
+  if (input.tagIds && input.tagIds.length > 0) return { source: "tags", ids: [...input.tagIds] };
+  if (input.groupIds && input.groupIds.length > 0) return { source: "groups", ids: [...input.groupIds] };
+  if (input.segmentIds && input.segmentIds.length > 0) return { source: "segments", ids: [...input.segmentIds] };
+  return { source: "contacts", ids: [...(input.contactIds ?? [])] };
 }
 
 async function contactsForAudience(

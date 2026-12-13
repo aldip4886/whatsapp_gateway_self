@@ -12,6 +12,35 @@ export type CampaignForDispatch = {
   message: OutboundMessage;
 };
 
+export const CAMPAIGN_STATES: readonly CampaignState[] = ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING", "PAUSED", "CANCELLED", "COMPLETED", "FAILED"];
+
+export type CampaignAudienceSource = "contacts" | "tags" | "groups" | "segments";
+
+export type CampaignAudience = {
+  source: CampaignAudienceSource;
+  ids: readonly string[];
+};
+
+export type CampaignDetail = {
+  id: string;
+  name: string;
+  state: CampaignState;
+  approved: boolean;
+  recipientCount: number;
+  updatedAt: Date;
+  scheduledAt?: Date;
+  senderId: string;
+  approvalThreshold: number;
+  message: OutboundMessage;
+  /** Null for campaigns created before the selection was stored. */
+  audience: CampaignAudience | null;
+};
+
+export interface CampaignQueryRepository {
+  list(organizationId: string, state?: CampaignState): Promise<readonly CampaignDetail[]>;
+  get(organizationId: string, campaignId: string): Promise<CampaignDetail | null>;
+}
+
 export type CampaignRecipientSnapshot = {
   recipientSnapshotId: string;
   recipientId: string;

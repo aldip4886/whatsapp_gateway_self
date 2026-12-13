@@ -15,6 +15,7 @@ import type { SegmentService } from "../../modules/contacts/application/segment-
 import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateSynchronizer } from "../../modules/templates/application/template-sync.js";
+import type { CampaignQueryService } from "../../modules/campaigns/application/campaign-queries.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
 import { renderTemplatePreview } from "../../modules/templates/application/template-preview.js";
@@ -39,6 +40,7 @@ export type ApiDependencies = {
   segments?: SegmentService;
   templates?: Pick<TemplateCatalog, "upsertAuthorized" | "previewAuthorized" | "listAuthorized">;
   templateSync?: Pick<TemplateSynchronizer, "sync">;
+  campaignQueries?: Pick<CampaignQueryService, "list" | "get">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -260,7 +262,15 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(draft, 201);
     }
 
+    if (request.method === "GET" && url.pathname === "/api/v1/campaigns" && dependencies.campaignQueries) {
+      const state = url.searchParams.get("state");
+      return json(await dependencies.campaignQueries.list(context, state === null ? {} : { state }));
+    }
+
     const draftMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)$/);
+    if (request.method === "GET" && draftMatch && dependencies.campaignQueries) {
+      return json(await dependencies.campaignQueries.get(context, draftMatch[1]!));
+    }
     if (request.method === "PATCH" && draftMatch) {
       const body = await parseJson(request);
       const hasContactIds = Array.isArray(body.contactIds);
