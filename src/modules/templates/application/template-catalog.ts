@@ -2,6 +2,15 @@ import { requirePermission, type AuthorizationContext } from "../../../platform/
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { ApprovedTemplate, CatalogTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateRepository } from "../domain/types.js";
 import { renderTemplatePreview, type TemplatePreview } from "./template-preview.js";
+import { variableSlot } from "../domain/template-variables.js";
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 /** Meta's limit for template body text. */
 const MAX_TEMPLATE_BODY_LENGTH = 1_024;
@@ -45,6 +54,12 @@ export class TemplateCatalog implements TemplateDispatchValidator {
     const received = Object.keys(input.variables);
     if (received.length !== expected.size || received.some((name) => !expected.has(name))) {
       throw new TemplateCatalogError("TEMPLATE_VARIABLES_INVALID", "Template variables do not match the approved template.");
+    }
+    for (const [key, value] of Object.entries(input.variables)) {
+      if (!value.trim()) throw new TemplateCatalogError("TEMPLATE_VARIABLES_INVALID", "Template variable values cannot be blank.");
+      if (variableSlot(key).component === "header-media" && !isHttpsUrl(value)) {
+        throw new TemplateCatalogError("TEMPLATE_VARIABLES_INVALID", "Template media header variables must be HTTPS URLs.");
+      }
     }
     return template;
   }

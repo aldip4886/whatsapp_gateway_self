@@ -28,6 +28,11 @@ enum SegmentMatch {
   ALL
 }
 
+enum TemplateParameterFormat {
+  POSITIONAL
+  NAMED
+}
+
 enum SegmentField {
   name
   phoneE164
@@ -93,6 +98,7 @@ model MessageTemplate {
   language           String
   status             TemplateStatus
   variables          Json
+  parameterFormat    TemplateParameterFormat @default(POSITIONAL)
   body               String?
   version            Int              @default(1)
   createdAt          DateTime         @default(now())

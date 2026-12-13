@@ -41,6 +41,7 @@ export class PrismaTemplateRepository implements TemplateManagementRepository, T
         status: input.status,
         variables: [...input.variables] as Prisma.InputJsonValue,
         body: input.body ?? null,
+        parameterFormat: input.parameterFormat ?? "POSITIONAL",
         version,
       };
       const template = existing
@@ -51,7 +52,7 @@ export class PrismaTemplateRepository implements TemplateManagementRepository, T
           templateId: template.id,
           version,
           status: template.status,
-          snapshot: { providerTemplateId: template.providerTemplateId, name: template.name, language: template.language, category: template.category, variables: [...input.variables], ...(input.body === undefined ? {} : { body: input.body }) },
+          snapshot: { providerTemplateId: template.providerTemplateId, name: template.name, language: template.language, category: template.category, variables: [...input.variables], parameterFormat: input.parameterFormat ?? "POSITIONAL", ...(input.body === undefined ? {} : { body: input.body }) },
         },
       });
       return this.toDomain(template);
@@ -60,7 +61,7 @@ export class PrismaTemplateRepository implements TemplateManagementRepository, T
 
   private toDomain(template: {
     id: string; organizationId: string; providerTemplateId: string; language: string;
-    category: ApprovedTemplate["category"]; status: ApprovedTemplate["status"]; variables: unknown; body?: string | null;
+    category: ApprovedTemplate["category"]; status: ApprovedTemplate["status"]; variables: unknown; body?: string | null; parameterFormat?: ApprovedTemplate["parameterFormat"];
   }): ApprovedTemplate {
     return {
       id: template.id,
@@ -71,6 +72,7 @@ export class PrismaTemplateRepository implements TemplateManagementRepository, T
       status: template.status,
       variables: variablesFromJson(template.variables),
       ...(typeof template.body === "string" ? { body: template.body } : {}),
+      ...(template.parameterFormat ? { parameterFormat: template.parameterFormat } : {}),
     };
   }
 }

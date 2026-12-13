@@ -91,6 +91,7 @@ export class CampaignAuthoringService {
       if (input.message.caption?.trim() === "") throw new Error("Media caption cannot be blank when provided.");
       if (input.message.fileName?.trim() === "") throw new Error("Media file name cannot be blank when provided.");
     }
+    let message = input.message;
     if (input.message.kind === "template") {
       if (!this.templates) throw new Error("Template catalog is unavailable.");
       const template = await this.templates.validateForDispatch({
@@ -102,6 +103,8 @@ export class CampaignAuthoringService {
       if (template.language !== input.message.language) {
         throw new Error("Campaign template language does not match the approved template.");
       }
+      const { parameterFormat: _clientFormat, ...templateMessage } = input.message;
+      message = template.parameterFormat === "NAMED" ? { ...templateMessage, parameterFormat: "NAMED" } : templateMessage;
     }
     const contactIds = input.contactIds ?? [];
     const tagIds = input.tagIds ?? [];
@@ -127,6 +130,7 @@ export class CampaignAuthoringService {
 
     return {
       ...input,
+      message,
       name,
       organizationId: context.organizationId,
       approvalThreshold: this.approvalThreshold,

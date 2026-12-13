@@ -74,6 +74,9 @@ export class CampaignPreflight {
         if (template.language !== campaign.message.language) {
           throw new Error("Campaign template language does not match the approved template.");
         }
+        if ((template.parameterFormat ?? "POSITIONAL") !== (campaign.message.parameterFormat ?? "POSITIONAL")) {
+          throw new Error("Campaign template parameter format changed; edit the draft to revalidate it.");
+        }
       } catch (error) {
         throw new CampaignPreflightError(
           "CAMPAIGN_TEMPLATE_INVALID",

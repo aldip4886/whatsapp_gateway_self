@@ -4,7 +4,7 @@ export type TemplatePreview = {
 };
 
 /** Named placeholders ({{firstName}}) and provider positional ones ({{1}}). */
-const placeholder = /{{\s*([A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*)\s*}}/g;
+const placeholder = /{{\s*([A-Za-z_][A-Za-z0-9_]*|[1-9][0-9]*)\s*}}/g;
 
 export function renderTemplatePreview(body: string, variables: Readonly<Record<string, string | undefined>>): TemplatePreview {
   const missingVariables = new Set<string>();

@@ -165,6 +165,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
         status: body.status,
         variables: body.variables,
         ...(body.body === undefined ? {} : { body: body.body }),
+        ...(body.parameterFormat === undefined ? {} : { parameterFormat: body.parameterFormat }),
       });
       return json(template, 200);
     }
@@ -328,7 +329,7 @@ function isMapping(value: unknown): value is { phone: string; name?: string } {
 }
 
 function isTemplateUpdate(value: Record<string, unknown>): value is {
-  name: string; language: string; category: TemplateCategory; status: TemplateStatus; variables: string[]; body?: string;
+  name: string; language: string; category: TemplateCategory; status: TemplateStatus; variables: string[]; body?: string; parameterFormat?: "POSITIONAL" | "NAMED";
 } {
   return typeof value.name === "string"
     && typeof value.language === "string"
@@ -336,7 +337,8 @@ function isTemplateUpdate(value: Record<string, unknown>): value is {
     && (value.status === "APPROVED" || value.status === "PENDING" || value.status === "REJECTED" || value.status === "PAUSED")
     && Array.isArray(value.variables)
     && value.variables.every((item) => typeof item === "string")
-    && (value.body === undefined || typeof value.body === "string");
+    && (value.body === undefined || typeof value.body === "string")
+    && (value.parameterFormat === undefined || value.parameterFormat === "POSITIONAL" || value.parameterFormat === "NAMED");
 }
 
 function isSegmentCreate(value: Record<string, unknown>): value is {

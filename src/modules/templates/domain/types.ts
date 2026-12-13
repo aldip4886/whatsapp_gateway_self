@@ -1,3 +1,6 @@
+import type { TemplateParameterFormat } from "./template-variables.js";
+
+export type { TemplateParameterFormat };
 export type TemplateCategory = "AUTHENTICATION" | "MARKETING" | "UTILITY";
 export type TemplateStatus = "APPROVED" | "PENDING" | "REJECTED" | "PAUSED";
 
@@ -9,6 +12,8 @@ export type ApprovedTemplate = {
   category: TemplateCategory;
   status: TemplateStatus;
   variables: readonly string[];
+  /** Absent means POSITIONAL. */
+  parameterFormat?: TemplateParameterFormat;
   /** Provider body text with its placeholders, when known. */
   body?: string;
 };
@@ -21,6 +26,7 @@ export type TemplateCatalogInput = {
   category: TemplateCategory;
   status: TemplateStatus;
   variables: readonly string[];
+  parameterFormat?: TemplateParameterFormat;
   body?: string;
 };
 

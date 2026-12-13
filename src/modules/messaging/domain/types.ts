@@ -8,6 +8,8 @@ export type OutboundMessage =
       templateId: string;
       language: string;
       variables: Readonly<Record<string, string>>;
+      /** Set from the catalog at authoring time; absent means POSITIONAL. */
+      parameterFormat?: "POSITIONAL" | "NAMED";
     }
   | {
       kind: "media";

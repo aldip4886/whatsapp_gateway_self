@@ -3,8 +3,15 @@ import type {
   SkippedProviderTemplate,
   TemplateCategory,
   TemplateSource,
+  TemplateParameterFormat,
   TemplateStatus,
 } from "../../modules/templates/domain/types.js";
+import {
+  buttonVariableKey,
+  headerMediaVariableKey,
+  headerVariableKey,
+  isHeaderMediaType,
+} from "../../modules/templates/domain/template-variables.js";
 import { MetaCloudApiError } from "./meta-cloud-api.js";
 
 type HttpTransport = (url: string, init: RequestInit) => Promise<Response>;
@@ -20,9 +27,10 @@ const STATUS_MAP: Readonly<Record<string, TemplateStatus>> = {
   IN_APPEAL: "PENDING",
   REJECTED: "REJECTED",
 };
-/** Buttons that need no send-time parameter when their URL is static. */
+/** Buttons that need no send-time parameter; URL buttons may carry one. */
 const STATIC_BUTTON_TYPES: ReadonlySet<string> = new Set(["QUICK_REPLY", "PHONE_NUMBER", "URL"]);
 const VARIABLE_PATTERN = /\{\{\s*([^{}]*?)\s*\}\}/g;
+const NAMED_PARAMETER = /^[a-z_][a-z0-9_]*$/;
 
 class UnsupportedTemplate extends Error {}
 
@@ -34,38 +42,53 @@ function hasVariable(text: unknown): boolean {
   return typeof text === "string" && /\{\{.*?\}\}/.test(text);
 }
 
-function bodyVariables(text: unknown): readonly string[] {
+/** Distinct placeholder names in order of first appearance, validated for the template's format. */
+function textVariables(text: unknown, format: TemplateParameterFormat, label: string): readonly string[] {
   if (typeof text !== "string") return [];
-  const names = new Set([...text.matchAll(VARIABLE_PATTERN)].map((match) => match[1]!));
-  const positions = [...names].map(Number).sort((left, right) => left - right);
+  const names = [...new Set([...text.matchAll(VARIABLE_PATTERN)].map((match) => match[1]!))];
+  if (format === "NAMED") {
+    if (names.some((name) => !NAMED_PARAMETER.test(name))) {
+      throw new UnsupportedTemplate("Named template parameters must use lowercase letters, digits, and underscores.");
+    }
+    return names;
+  }
+  const positions = names.map(Number).sort((left, right) => left - right);
   if (positions.some((position, index) => !Number.isInteger(position) || position !== index + 1)) {
-    throw new UnsupportedTemplate("Template body variables must be numbered from {{1}} without gaps.");
+    throw new UnsupportedTemplate(`Template ${label} variables must be numbered from {{1}} without gaps.`);
   }
   return positions.map(String);
 }
 
-function checkComponents(components: readonly Record<string, unknown>[]): void {
-  for (const component of components) {
-    if (component.type === "HEADER") {
-      if (component.format !== undefined && component.format !== "TEXT") throw new UnsupportedTemplate("Media template headers are not supported.");
-      if (hasVariable(component.text)) throw new UnsupportedTemplate("Template header variables are not supported.");
-    }
-    if (component.type === "BUTTONS") {
-      const buttons = Array.isArray(component.buttons) ? component.buttons.map(asRecord) : [];
-      if (buttons.some((button) => !button || !STATIC_BUTTON_TYPES.has(String(button.type)) || hasVariable(button.url))) {
-        throw new UnsupportedTemplate("Template button parameters are not supported.");
-      }
-    }
-  }
+function headerVariables(header: Record<string, unknown> | undefined, format: TemplateParameterFormat): readonly string[] {
+  if (!header) return [];
+  const headerFormat = header.format === undefined ? "TEXT" : String(header.format);
+  if (headerFormat === "TEXT") return textVariables(header.text, format, "header").map(headerVariableKey);
+  const mediaType = headerFormat.toLowerCase();
+  if (isHeaderMediaType(mediaType)) return [headerMediaVariableKey(mediaType)];
+  if (headerFormat === "LOCATION") throw new UnsupportedTemplate("Location template headers are not supported.");
+  throw new UnsupportedTemplate("Template header format is not supported.");
+}
+
+function buttonVariables(buttonsComponent: Record<string, unknown> | undefined): readonly string[] {
+  const buttons = Array.isArray(buttonsComponent?.buttons) ? buttonsComponent.buttons.map(asRecord) : [];
+  return buttons.flatMap((button, index) => {
+    if (!button || !STATIC_BUTTON_TYPES.has(String(button.type))) throw new UnsupportedTemplate("Template button parameters are not supported.");
+    return button.type === "URL" && hasVariable(button.url) ? [buttonVariableKey(index)] : [];
+  });
 }
 
 function toProviderTemplate(raw: Record<string, unknown>): ProviderTemplate {
-  if (raw.parameter_format === "NAMED") throw new UnsupportedTemplate("Named template parameters are not supported.");
   const category = String(raw.category);
   if (!CATEGORIES.has(category)) throw new UnsupportedTemplate("Template category is not supported.");
+  const parameterFormat: TemplateParameterFormat = raw.parameter_format === "NAMED" ? "NAMED" : "POSITIONAL";
   const components = (Array.isArray(raw.components) ? raw.components : []).map(asRecord).filter((item) => item !== undefined);
-  checkComponents(components);
-  const body = components.find((component) => component.type === "BODY");
+  const find = (type: string) => components.find((component) => component.type === type);
+  const body = find("BODY");
+  const variables = [
+    ...headerVariables(find("HEADER"), parameterFormat),
+    ...textVariables(body?.text, parameterFormat, "body"),
+    ...buttonVariables(find("BUTTONS")),
+  ];
   const name = raw.name as string;
   return {
     providerTemplateId: name,
@@ -74,7 +97,8 @@ function toProviderTemplate(raw: Record<string, unknown>): ProviderTemplate {
     category: category as TemplateCategory,
     // Any status Meta adds later is treated as not sendable until mapped.
     status: STATUS_MAP[String(raw.status)] ?? "PAUSED",
-    variables: bodyVariables(body?.text),
+    parameterFormat,
+    variables,
     ...(typeof body?.text === "string" ? { body: body.text } : {}),
   };
 }

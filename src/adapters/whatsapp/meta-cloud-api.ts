@@ -6,6 +6,7 @@ import type {
   WhatsAppProvider,
 } from "../../modules/whatsapp/domain/provider.js";
 import type { DispatchFailureClass } from "../../modules/messaging/application/error-classification.js";
+import { orderParameterNames, variableSlot, type HeaderMediaType } from "../../modules/templates/domain/template-variables.js";
 
 type HttpTransport = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -21,6 +22,40 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined;
+}
+
+function textParameters(values: ReadonlyMap<string, string>, named: boolean): Record<string, unknown>[] {
+  return orderParameterNames([...values.keys()]).map((name) => ({
+    type: "text",
+    ...(named ? { parameter_name: name } : {}),
+    text: values.get(name)!,
+  }));
+}
+
+/** Builds Meta template components from component-scoped catalog variable keys. */
+function templateComponents(variables: Readonly<Record<string, string>>, named: boolean): Record<string, unknown>[] {
+  const header = new Map<string, string>();
+  const body = new Map<string, string>();
+  const buttons = new Map<number, string>();
+  let headerMedia: { mediaType: HeaderMediaType; link: string } | undefined;
+  for (const [key, value] of Object.entries(variables)) {
+    const slot = variableSlot(key);
+    if (slot.component === "header") header.set(slot.name, value);
+    else if (slot.component === "header-media") headerMedia = { mediaType: slot.mediaType, link: value };
+    else if (slot.component === "button") buttons.set(slot.index, value);
+    else body.set(slot.name, value);
+  }
+  const components: Record<string, unknown>[] = [];
+  if (headerMedia) {
+    components.push({ type: "header", parameters: [{ type: headerMedia.mediaType, [headerMedia.mediaType]: { link: headerMedia.link } }] });
+  } else if (header.size > 0) {
+    components.push({ type: "header", parameters: textParameters(header, named) });
+  }
+  if (body.size > 0) components.push({ type: "body", parameters: textParameters(body, named) });
+  for (const index of [...buttons.keys()].sort((left, right) => left - right)) {
+    components.push({ type: "button", sub_type: "url", index: String(index), parameters: [{ type: "text", text: buttons.get(index)! }] });
+  }
+  return components;
 }
 
 export class MetaCloudApiError extends Error {
@@ -148,14 +183,17 @@ export class MetaCloudApi implements WhatsAppProvider {
 
   private toProviderPayload(message: ProviderOutboundMessage["message"]): Record<string, unknown> {
     if (message.kind === "text") return { type: "text", text: { body: message.body } };
-    if (message.kind === "template") return {
-      type: "template",
-      template: {
-        name: message.templateId,
-        language: { code: message.language },
-        components: [{ type: "body", parameters: Object.values(message.variables).map((text) => ({ type: "text", text })) }],
-      },
-    };
+    if (message.kind === "template") {
+      const components = templateComponents(message.variables, message.parameterFormat === "NAMED");
+      return {
+        type: "template",
+        template: {
+          name: message.templateId,
+          language: { code: message.language },
+          ...(components.length > 0 ? { components } : {}),
+        },
+      };
+    }
     return {
       type: message.mediaType,
       [message.mediaType]: {

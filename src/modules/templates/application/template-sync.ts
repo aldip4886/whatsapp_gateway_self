@@ -29,6 +29,7 @@ function isUnchanged(existing: CatalogTemplate, incoming: ProviderTemplate): boo
     && existing.category === incoming.category
     && existing.status === incoming.status
     && existing.body === incoming.body
+    && (existing.parameterFormat ?? "POSITIONAL") === (incoming.parameterFormat ?? "POSITIONAL")
     && existing.variables.length === incoming.variables.length
     && existing.variables.every((name, index) => name === incoming.variables[index]);
 }
@@ -80,6 +81,7 @@ export class TemplateSynchronizer {
         status: "PAUSED",
         variables: template.variables,
         ...(template.body === undefined ? {} : { body: template.body }),
+        ...(template.parameterFormat === undefined ? {} : { parameterFormat: template.parameterFormat }),
       });
       deactivated += 1;
     }
