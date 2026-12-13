@@ -17,11 +17,15 @@ export type ContactImportPreview = {
   rows: ReadonlyArray<PreviewRow>;
 };
 
+/** `imported` counts contacts created by this call; a repeated commit imports nothing. */
+export type ContactImportCommitResult = { previewId: string; imported: number; skipped: number; errors: number; alreadyCommitted: boolean };
+
 export interface ContactImportRepository {
   findActivePhones(organizationId: string, phones: ReadonlySet<string>): Promise<ReadonlySet<string>>;
   savePreview(preview: ContactImportPreview): Promise<void>;
   getPreview(organizationId: string, previewId: string): Promise<ContactImportPreview | null>;
-  commit(organizationId: string, previewId: string): Promise<ContactImportPreview | null>;
+  /** Commits a PENDING preview once; `committedNow` is false when it had already been committed. */
+  commit(organizationId: string, previewId: string): Promise<{ preview: ContactImportPreview; committedNow: boolean } | null>;
 }
 
 export class ContactImportService {
@@ -50,12 +54,15 @@ export class ContactImportService {
     return preview;
   }
 
-  async commit(context: AuthorizationContext, previewId: string): Promise<{ previewId: string; imported: number; skipped: number; errors: number }> {
+  async commit(context: AuthorizationContext, previewId: string): Promise<ContactImportCommitResult> {
     requirePermission(context, "contact:write");
-    const preview = await this.repository.commit(context.organizationId, previewId);
-    if (!preview) throw new Error("Contact import preview was not found in the authorized organization.");
-    const contacts = preview.rows.filter((row): row is Extract<PreviewRow, { status: "VALID" }> => row.status === "VALID");
-    await this.audit.record({ organizationId: context.organizationId, type: "contact.import.committed", payload: { previewId: preview.id, imported: contacts.length } });
-    return { previewId: preview.id, imported: contacts.length, skipped: preview.duplicateRows, errors: preview.errorRows };
+    const result = await this.repository.commit(context.organizationId, previewId);
+    if (!result) throw new Error("Contact import preview was not found in the authorized organization.");
+    const { preview, committedNow } = result;
+    const summary = { previewId: preview.id, skipped: preview.duplicateRows, errors: preview.errorRows };
+    if (!committedNow) return { ...summary, imported: 0, alreadyCommitted: true };
+    const imported = preview.rows.filter((row): row is Extract<PreviewRow, { status: "VALID" }> => row.status === "VALID").length;
+    await this.audit.record({ organizationId: context.organizationId, type: "contact.import.committed", payload: { previewId: preview.id, imported } });
+    return { ...summary, imported, alreadyCommitted: false };
   }
 }

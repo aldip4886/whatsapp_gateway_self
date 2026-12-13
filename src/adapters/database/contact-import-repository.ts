@@ -36,12 +36,12 @@ export class PrismaContactImportRepository implements ContactImportRepository {
     };
   }
 
-  async commit(organizationId: string, previewId: string): Promise<ContactImportPreview | null> {
-    await this.database.$transaction(async (database) => {
+  async commit(organizationId: string, previewId: string): Promise<{ preview: ContactImportPreview; committedNow: boolean } | null> {
+    const committedNow = await this.database.$transaction(async (database) => {
       const preview = await database.contactImport.findFirst({ where: { id: previewId, organizationId }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
-      if (!preview || preview.status === "COMMITTED") return preview;
+      if (!preview || preview.status === "COMMITTED") return false;
       const claimed = await database.contactImport.updateMany({ where: { id: previewId, organizationId, status: "PENDING" }, data: { status: "COMMITTED" } });
-      if (claimed.count === 0) return preview;
+      if (claimed.count === 0) return false;
       const contacts = preview.rows.filter((row) => row.status === "VALID").map((row) => ({ phoneE164: row.phoneE164!, ...(row.name ? { name: row.name } : {}) }));
       for (const contact of contacts) {
         await database.contact.updateMany({
@@ -53,8 +53,9 @@ export class PrismaContactImportRepository implements ContactImportRepository {
         data: contacts.map((contact) => ({ organizationId, phoneE164: contact.phoneE164, ...(contact.name === undefined ? {} : { name: contact.name }) })),
         skipDuplicates: true,
       });
-      return { ...preview, status: "COMMITTED" };
+      return true;
     });
-    return this.getPreview(organizationId, previewId);
+    const preview = await this.getPreview(organizationId, previewId);
+    return preview ? { preview, committedNow } : null;
   }
 }
