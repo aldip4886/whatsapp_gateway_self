@@ -9,6 +9,8 @@ export type ApprovedTemplate = {
   category: TemplateCategory;
   status: TemplateStatus;
   variables: readonly string[];
+  /** Provider body text with its placeholders, when known. */
+  body?: string;
 };
 
 export type TemplateCatalogInput = {
@@ -19,6 +21,7 @@ export type TemplateCatalogInput = {
   category: TemplateCategory;
   status: TemplateStatus;
   variables: readonly string[];
+  body?: string;
 };
 
 export type CatalogTemplate = ApprovedTemplate & { name: string };

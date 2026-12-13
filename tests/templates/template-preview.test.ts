@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderTemplatePreview } from "../../src/modules/campaigns/application/message-preview.js";
+import { renderTemplatePreview } from "../../src/modules/templates/application/template-preview.js";
 
 describe("renderTemplatePreview", () => {
   it("renders declared variables for a personalized preview", () => {

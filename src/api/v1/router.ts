@@ -17,7 +17,7 @@ import type { TemplateCatalog } from "../../modules/templates/application/templa
 import type { TemplateSynchronizer } from "../../modules/templates/application/template-sync.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
-import { renderTemplatePreview } from "../../modules/campaigns/application/message-preview.js";
+import { renderTemplatePreview } from "../../modules/templates/application/template-preview.js";
 
 export interface RequestAuthenticator {
   authenticate(request: Request): Promise<AuthorizationContext>;
@@ -37,7 +37,7 @@ export type ApiDependencies = {
   tags?: TagService;
   groups?: GroupService;
   segments?: SegmentService;
-  templates?: Pick<TemplateCatalog, "upsertAuthorized">;
+  templates?: Pick<TemplateCatalog, "upsertAuthorized" | "previewAuthorized">;
   templateSync?: Pick<TemplateSynchronizer, "sync">;
 };
 
@@ -160,6 +160,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
         category: body.category,
         status: body.status,
         variables: body.variables,
+        ...(body.body === undefined ? {} : { body: body.body }),
       });
       return json(template, 200);
     }
@@ -182,6 +183,9 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
 
     if (request.method === "POST" && url.pathname === "/api/v1/campaigns/preview") {
       const body = await parseJson(request);
+      if (typeof body.templateId === "string" && typeof body.language === "string" && isStringRecord(body.variables) && dependencies.templates) {
+        return json(await dependencies.templates.previewAuthorized(context, { templateId: body.templateId, language: body.language, variables: body.variables }));
+      }
       if (typeof body.body !== "string" || body.body.length > 4_096 || !isStringRecord(body.variables)) {
         return json({ error: "body up to 4096 characters and string variables are required" }, 400);
       }
@@ -320,14 +324,15 @@ function isMapping(value: unknown): value is { phone: string; name?: string } {
 }
 
 function isTemplateUpdate(value: Record<string, unknown>): value is {
-  name: string; language: string; category: TemplateCategory; status: TemplateStatus; variables: string[];
+  name: string; language: string; category: TemplateCategory; status: TemplateStatus; variables: string[]; body?: string;
 } {
   return typeof value.name === "string"
     && typeof value.language === "string"
     && (value.category === "AUTHENTICATION" || value.category === "MARKETING" || value.category === "UTILITY")
     && (value.status === "APPROVED" || value.status === "PENDING" || value.status === "REJECTED" || value.status === "PAUSED")
     && Array.isArray(value.variables)
-    && value.variables.every((item) => typeof item === "string");
+    && value.variables.every((item) => typeof item === "string")
+    && (value.body === undefined || typeof value.body === "string");
 }
 
 function isSegmentCreate(value: Record<string, unknown>): value is {

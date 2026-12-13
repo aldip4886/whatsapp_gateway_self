@@ -1,6 +1,16 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { ApprovedTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateRepository } from "../domain/types.js";
+import { renderTemplatePreview, type TemplatePreview } from "./template-preview.js";
+
+/** Meta's limit for template body text. */
+const MAX_TEMPLATE_BODY_LENGTH = 1_024;
+
+export type TemplatePreviewInput = {
+  templateId: string;
+  language: string;
+  variables: Readonly<Record<string, string>>;
+};
 
 export type TemplateDispatchInput = {
   organizationId: string;
@@ -15,7 +25,7 @@ export interface TemplateDispatchValidator {
 
 export class TemplateCatalogError extends Error {
   constructor(
-    readonly code: "TEMPLATE_NOT_FOUND" | "TEMPLATE_NOT_APPROVED" | "TEMPLATE_VARIABLES_INVALID",
+    readonly code: "TEMPLATE_NOT_FOUND" | "TEMPLATE_NOT_APPROVED" | "TEMPLATE_VARIABLES_INVALID" | "TEMPLATE_BODY_UNAVAILABLE",
     message: string,
   ) {
     super(message);
@@ -39,6 +49,16 @@ export class TemplateCatalog implements TemplateDispatchValidator {
     return template;
   }
 
+  async previewAuthorized(context: AuthorizationContext, input: TemplatePreviewInput): Promise<TemplatePreview> {
+    requirePermission(context, "template:read");
+    const template = await this.repository.findByProviderId(context.organizationId, input.templateId, input.language);
+    if (!template) throw new TemplateCatalogError("TEMPLATE_NOT_FOUND", "Template was not found for the authorized organization.");
+    if (template.body === undefined) {
+      throw new TemplateCatalogError("TEMPLATE_BODY_UNAVAILABLE", "Template has no stored body to preview; synchronize it from the provider first.");
+    }
+    return renderTemplatePreview(template.body, input.variables);
+  }
+
   async upsertAuthorized(context: AuthorizationContext, input: Omit<TemplateCatalogInput, "organizationId">): Promise<ApprovedTemplate> {
     requirePermission(context, "template:write");
     if (!input.providerTemplateId.trim() || !input.name.trim() || !input.language.trim()) {
@@ -46,6 +66,9 @@ export class TemplateCatalog implements TemplateDispatchValidator {
     }
     if (input.variables.some((name) => !name.trim()) || new Set(input.variables).size !== input.variables.length) {
       throw new Error("Template variable names must be unique non-empty strings.");
+    }
+    if (input.body !== undefined && (!input.body.trim() || input.body.length > MAX_TEMPLATE_BODY_LENGTH)) {
+      throw new Error(`Template body must contain between 1 and ${MAX_TEMPLATE_BODY_LENGTH} characters.`);
     }
     if (!("upsert" in this.repository) || typeof this.repository.upsert !== "function") {
       throw new Error("Template catalog management is unavailable.");

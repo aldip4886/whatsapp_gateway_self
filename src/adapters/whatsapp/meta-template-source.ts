@@ -75,6 +75,7 @@ function toProviderTemplate(raw: Record<string, unknown>): ProviderTemplate {
     // Any status Meta adds later is treated as not sendable until mapped.
     status: STATUS_MAP[String(raw.status)] ?? "PAUSED",
     variables: bodyVariables(body?.text),
+    ...(typeof body?.text === "string" ? { body: body.text } : {}),
   };
 }
 
