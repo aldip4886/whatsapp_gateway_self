@@ -180,6 +180,16 @@ sender dengan nomor asli.
 
 ## Masalah umum
 
+**Business portfolio dibatasi ("Meta restricted this app's business portfolio").**
+Setup WhatsApp tidak bisa dilanjutkan sampai pembatasan dicabut. Buka
+https://business.facebook.com/business-support-home, pilih portfolio yang
+dipakai aplikasi, baca alasan pembatasannya, lalu ikuti tindakan yang ditawarkan
+(misalnya "Request review" atau verifikasi bisnis di **Settings → Business info
+→ Business verification** dengan dokumen legal usaha). Peninjauan bisa makan
+beberapa hari. Jangan membuat portfolio baru untuk menghindari pembatasan; Meta
+dapat ikut membatasi akun yang terhubung. Setelah dicabut, kembali ke tab setup
+aplikasi; Meta memeriksa ulang otomatis.
+
 | Gejala | Penyebab |
 | --- | --- |
 | `Invalid OAuth access token` | Token salah/kedaluwarsa; buat token System User (langkah 3) |
