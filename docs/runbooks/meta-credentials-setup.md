@@ -104,17 +104,16 @@ Meta memverifikasi webhook dengan memanggil URL Anda, jadi API harus sudah
 berjalan dan `.env` sudah berisi `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (langkah 7)
 sebelum Anda menekan "Verify and save".
 
-1. **Jalankan API** di terminal tersendiri dan biarkan terbuka. API tidak
-   memuat `.env` sendiri, jadi muat lewat Node:
+1. **Jalankan API** di terminal tersendiri dan biarkan terbuka. Langkah
+   lengkapnya, termasuk menghentikan dan me-restart, ada di bagian
+   [Menjalankan API dan worker](#menjalankan-api-dan-worker). Singkatnya:
 
    ```powershell
-   npm run db:migrate
    node --env-file=.env node_modules/tsx/dist/cli.mjs src/api/main.ts
    ```
 
    Cek `http://localhost:3000/health/ready`; jawabannya harus
-   `{"ready":true,"checks":{"database":"ok","redis":"ok"}}`. Alamat lain seperti
-   `/` menjawab `Authentication required.`, dan itu normal.
+   `{"ready":true,"checks":{"database":"ok","redis":"ok"}}`.
 2. **Jalankan tunnel** dari langkah 5 di terminal lain (`ngrok http 3000`).
    Error ngrok `ERR_NGROK_8012` berarti tunnel hidup tetapi API di port 3000
    belum berjalan.
@@ -308,7 +307,115 @@ docker exec whatsapp_gateway_self-postgres-1 psql -U postgres -d whatsapp_gatewa
 Jika status kiriman `FAILED`, kolom `errorReason` memuat pesan dari Meta. Lihat
 juga tabel "Masalah umum" di bawah.
 
+## Menjalankan API dan worker
+
+Gateway terdiri dari dua proses Node yang berjalan bersamaan, ditambah
+PostgreSQL dan Redis di Docker:
+
+| Proses | Tugas | Port |
+| --- | --- | --- |
+| API | Halaman admin memanggilnya; menerima webhook Meta; memasukkan kiriman ke antrean | 3000 |
+| Worker | Mengambil antrean, mengirim pesan ke Meta, memproses status dari webhook | – |
+
+Tanpa API, webhook dan dashboard mati. Tanpa worker, campaign berhenti di
+antrean dan status dari Meta tidak diproses.
+
+### Persiapan (sekali, atau setelah `git pull`)
+
+Jalankan dari folder proyek, dengan Docker Desktop aktif:
+
+```powershell
+docker compose up -d postgres redis   # database dan antrean
+npm install                           # dependensi
+npm run db:generate                   # Prisma client
+npm run db:migrate                    # skema database terbaru
+```
+
+### Menyalakan
+
+Buka **satu terminal PowerShell untuk tiap proses** di folder proyek dan biarkan
+semuanya terbuka. Skrip `npm run start:api` dan `npm run start:worker` tidak
+memuat `.env`, jadi gunakan Node dengan `--env-file`:
+
+```powershell
+# Terminal 1 — API
+node --env-file=.env node_modules/tsx/dist/cli.mjs src/api/main.ts
+
+# Terminal 2 — worker (butuh WHATSAPP_SENDER_ID di .env, lihat langkah 8)
+node --env-file=.env node_modules/tsx/dist/cli.mjs src/workers/main.ts
+
+# Terminal 3 — tunnel publik untuk webhook (langkah 5)
+ngrok http 3000
+```
+
+Halaman admin (opsional) dijalankan di terminal keempat:
+
+```powershell
+cd apps/web
+$env:API_ORIGIN = "http://localhost:3000"
+npx next dev -p 3001
+```
+
+lalu buka `http://localhost:3001`.
+
+### Memeriksa
+
+- `http://localhost:3000/health/ready` menjawab
+  `{"ready":true,"checks":{"database":"ok","redis":"ok"}}`. Jika `database` atau
+  `redis` tidak `ok`, container Docker-nya belum jalan (`docker ps`).
+- Alamat lain seperti `/` menjawab `Authentication required.`; itu normal karena
+  semua endpoint selain health dan webhook butuh login.
+- Worker tidak mencetak apa pun saat diam. Baris JSON muncul ketika ada kiriman
+  atau webhook yang diproses.
+
+### Menghentikan dan me-restart
+
+Tekan `Ctrl+C` di terminal proses tersebut, lalu jalankan lagi perintahnya.
+**Restart API dan worker setiap kali** `.env` diubah atau kode diperbarui (misalnya
+setelah `git pull`); keduanya hanya membaca `.env` dan kode saat dinyalakan.
+
+Jika port 3000 masih terpakai setelah terminalnya ditutup, cari dan hentikan
+prosesnya:
+
+```powershell
+Get-NetTCPConnection -LocalPort 3000 -State Listen | ForEach-Object { Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" } | Select-Object ProcessId, CommandLine
+Stop-Process -Id <ProcessId>
+```
+
+### Pesan error saat menyalakan
+
+| Pesan | Penyebab dan solusi |
+| --- | --- |
+| `Missing required environment variable: X` | `X` tidak ada di `.env`, salah ketik, atau ada spasi di sekitar `=` |
+| `Worker requires WHATSAPP_ACCESS_TOKEN, WHATSAPP_SENDER_ID, ...` | Isi `WHATSAPP_SENDER_ID` dari langkah 8 |
+| `EADDRINUSE ... 3000` | API lain masih berjalan; lihat "Menghentikan dan me-restart" |
+| `ECONNREFUSED` ke 5432 atau 6379 | PostgreSQL/Redis belum jalan; `docker compose up -d postgres redis` |
+| ngrok `ERR_NGROK_8012` | Tunnel hidup tetapi API di port 3000 belum berjalan |
+
 ## Masalah umum
+
+**Pengiriman diblokir di sisi Meta (error `131031 Business Account locked`,
+atau dispatch berhasil tetapi status webhook `failed`).** Periksa kesehatan akun
+langsung dari Meta:
+
+```powershell
+node --env-file=.env -e "const h={authorization:'Bearer '+process.env.WHATSAPP_ACCESS_TOKEN}; fetch('https://graph.facebook.com/'+process.env.WHATSAPP_API_VERSION+'/'+process.env.WHATSAPP_BUSINESS_ACCOUNT_ID+'?fields=health_status',{headers:h}).then(r=>r.json()).then(j=>{for(const e of j.health_status.entities)console.log(e.entity_type, e.can_send_message, (e.errors||[]).map(x=>x.error_code+': '+x.error_description).join(' | '))})"
+```
+
+Setiap baris yang `BLOCKED` disertai kode dan penyebabnya. Penyebab yang umum:
+
+- `141006`: metode pembayaran WABA bermasalah. Tambahkan atau perbaiki kartu
+  di **WhatsApp Manager → Account tools → Payment methods** (atau Billing &
+  payments di Business Settings).
+- `141010`: bisnis belum lolos verifikasi. Mulai di **Business Settings →
+  Security Center / Business info → Business verification**.
+- `131000`: profil bisnis belum lengkap. Isi Legal Name, Country, dan Website
+  di **Business Settings → Business info**.
+
+Kode `138024`/`138025` (SIP) hanya terkait fitur panggilan dan tidak
+menghalangi pengiriman pesan. Setelah masalahnya beres, jalankan lagi perintah
+di atas sampai baris `WABA` dan `BUSINESS` menjadi `AVAILABLE`, lalu ulangi
+langkah 9.
 
 **Business portfolio dibatasi ("Meta restricted this app's business portfolio").**
 Setup WhatsApp tidak bisa dilanjutkan sampai pembatasan dicabut. Buka
