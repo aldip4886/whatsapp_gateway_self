@@ -218,6 +218,16 @@ describe("v1 API router", () => {
     expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"] });
   });
 
+  it("synchronizes the template catalog from the provider through an authorized route", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/sync", { method: "POST" }), {
+      ...dependencies(),
+      templateSync: { sync: async (context: AuthorizationContext) => ({ created: context.organizationId === "org-1" ? 1 : 0, updated: 0, unchanged: 0, deactivated: 0, skipped: [] }) },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ created: 1, updated: 0, unchanged: 0, deactivated: 0, skipped: [] });
+  });
+
   it("creates a media campaign draft through the API", async () => {
     let draftInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns", {

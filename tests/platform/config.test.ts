@@ -23,6 +23,10 @@ describe("loadConfig", () => {
     });
   });
 
+  it("loads the optional WhatsApp Business Account ID for template synchronization", () => {
+    expect(loadConfig({ ...validEnv, WHATSAPP_BUSINESS_ACCOUNT_ID: " 1234567890 " }).whatsappBusinessAccountId).toBe("1234567890");
+  });
+
   it("defaults NODE_ENV to development", () => {
     const { NODE_ENV: _, ...withoutNodeEnv } = validEnv;
 

@@ -24,6 +24,16 @@ describe("PrismaTemplateRepository", () => {
     expect(requests).toEqual([{ where: { organizationId_providerTemplateId_language: { organizationId: "org-1", providerTemplateId: "welcome_v2", language: "en" } } }]);
   });
 
+  it("lists the organization catalog with names for synchronization", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaTemplateRepository({
+      messageTemplate: { findMany: async (request: unknown) => { requests.push(request); return [row]; } },
+    } as never);
+
+    await expect(repository.list("org-1")).resolves.toEqual([{ id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", name: "welcome_v2", language: "en", category: "UTILITY", status: "APPROVED", variables: ["1"] }]);
+    expect(requests).toEqual([{ where: { organizationId: "org-1" }, orderBy: [{ providerTemplateId: "asc" }, { language: "asc" }] }]);
+  });
+
   it("versions each language variant of a template independently", async () => {
     const requests: unknown[] = [];
     const repository = new PrismaTemplateRepository({
