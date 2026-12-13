@@ -7,12 +7,16 @@
  * Prints the session cookie value and the sender ID to configure the API.
  */
 import { randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { hashSessionToken } from "../src/platform/auth/session-repository.js";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "postgres"]);
 const SESSION_DAYS = 7;
 const DEV_USER_ID = "00000000-0000-4000-8000-000000000001";
+/** Read by the web app's /dev-login route; git-ignored. */
+const DEV_SESSION_FILE = path.resolve(process.cwd(), ".dev-session");
 
 const CONTACTS = [
   { phoneE164: "+622100000001", name: "Budi Santoso", tags: ["VIP"], groups: ["Jakarta"] },
@@ -125,10 +129,13 @@ async function main(): Promise<void> {
       },
     });
 
+    await writeFile(DEV_SESSION_FILE, `${token}\n`, { encoding: "utf8", mode: 0o600 });
+
     process.stdout.write([
       "Seeded development data.",
       `WHATSAPP_SENDER_ID=${sender.id}`,
       `Session cookie (valid ${SESSION_DAYS} days): wgw_session=${token}`,
+      `Saved to ${DEV_SESSION_FILE}; open http://localhost:3001/dev-login to sign in.`,
       "",
     ].join("\n"));
   } finally {
