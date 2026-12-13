@@ -39,4 +39,16 @@ Sync RED: the template-source and synchronizer modules were absent, the reposito
 
 Not verified: migrations `0014` and `0015` were not applied to a live PostgreSQL instance because Docker was unavailable. The sync was not exercised against the live Meta API.
 
+## 2026-12-13: catalog listing and web page
+
+| Guarantee | Test target | Result |
+| --- | --- | --- |
+| `listAuthorized` requires `template:read` and scopes to the caller organization; `GET /api/v1/templates` routes to it | `tests/templates/template-catalog.test.ts`, `tests/api/router.test.ts` | PASS |
+| Web client lists and syncs with same-origin credentials and surfaces API or fallback errors | `tests/web/template-catalog-api.test.ts` | PASS |
+| Sync summary text and status labels | `tests/web/template-sync-summary.test.ts` | PASS |
+
+RED: the catalog and route had no listing, and the web modules did not exist. GREEN: `npm run typecheck; npm test` passed 200 tests in 53 files. `cd apps/web; npm run build` passed and prerendered `/templates`.
+
+Not verified: the page was not exercised in a browser against a running API.
+
 Coverage: no coverage script is configured. Full-suite and release checks are recorded in the final handoff after execution.

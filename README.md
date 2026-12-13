@@ -84,6 +84,11 @@ authenticated session cookie. Set `API_ORIGIN` to the API origin for deployment.
 It supports CSV/XLSX selection, explicit phone/name mapping, bounded row
 preview, and retry-safe commit using the returned preview ID.
 
+`/templates` lists the template catalog (`GET /api/v1/templates`,
+`template:read`) with status, variables, and a body excerpt. Its sync button
+calls `POST /api/v1/templates/sync` and shows the counts plus each skipped
+template with its reason.
+
 ## Template catalog API
 
 Campaign managers can upsert a provider template at

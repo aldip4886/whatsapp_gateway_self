@@ -3,7 +3,7 @@
 ## Current status
 
 - Contact import, consent suppression, contact search, and HTTP APIs are merged to `main`.
-- `apps/web` includes an initial admin UI for contact import preview and commit.
+- `apps/web` includes an initial admin UI for contact import preview and commit, and `/templates` for the template catalog with a Meta sync button.
 - The contact-import plan is complete through Task 8: `docs/superpowers/plans/2026-12-02-contact-import-consent.md`.
 - Issue #4 has a persisted template catalog, version history, audited management route, dispatch-time approval and variable validation, and language-aware Meta template payloads.
 
@@ -38,7 +38,7 @@
 
 ## Deployment notes
 
-- `cd apps/web; npm run build` passes.
+- `cd apps/web; npm run build` passes. `next.config.ts` maps `.js` import specifiers to `.ts` sources so shared lib files satisfy both the root NodeNext typecheck and the web bundle.
 - Re-run validation after deploy preparation.
 - Apply migrations `0008_contact_imports`, `0009_message_templates`, and `0010_campaign_schedule` only through the coordinated deployment process.
 - Apply migration `0011_contact_tags` through the coordinated deployment process.
@@ -49,6 +49,5 @@
 
 ## Next work
 
-- Add authenticated template catalog UI with a sync action (backend sync is done).
 - Support named, header, and button template parameters in the send path, then stop skipping those templates during sync.
 - Add campaign DRAFT edit UI, including saved-segment field-rule authoring.
