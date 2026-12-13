@@ -68,6 +68,7 @@ export class CampaignPreflight {
         const template = await this.dependencies.templates.validateForDispatch({
           organizationId: campaign.organizationId,
           templateId: campaign.message.templateId,
+          language: campaign.message.language,
           variables: campaign.message.variables,
         });
         if (template.language !== campaign.message.language) {

@@ -5,6 +5,7 @@ import type { ApprovedTemplate, TemplateCatalogInput, TemplateManagementReposito
 export type TemplateDispatchInput = {
   organizationId: string;
   templateId: string;
+  language: string;
   variables: Readonly<Record<string, string>>;
 };
 
@@ -26,7 +27,7 @@ export class TemplateCatalog implements TemplateDispatchValidator {
   constructor(private readonly repository: TemplateRepository | TemplateManagementRepository, private readonly audit?: AuditWriter) {}
 
   async validateForDispatch(input: TemplateDispatchInput): Promise<ApprovedTemplate> {
-    const template = await this.repository.findByProviderId(input.organizationId, input.templateId);
+    const template = await this.repository.findByProviderId(input.organizationId, input.templateId, input.language);
     if (!template) throw new TemplateCatalogError("TEMPLATE_NOT_FOUND", "Template was not found for the authorized organization.");
     if (template.status !== "APPROVED") throw new TemplateCatalogError("TEMPLATE_NOT_APPROVED", "Template is not approved for sending.");
 

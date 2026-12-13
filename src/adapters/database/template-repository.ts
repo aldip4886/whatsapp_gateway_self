@@ -12,9 +12,9 @@ function variablesFromJson(value: unknown): readonly string[] {
 export class PrismaTemplateRepository implements TemplateManagementRepository {
   constructor(private readonly database: DatabaseClient) {}
 
-  async findByProviderId(organizationId: string, providerTemplateId: string): Promise<ApprovedTemplate | null> {
+  async findByProviderId(organizationId: string, providerTemplateId: string, language: string): Promise<ApprovedTemplate | null> {
     const template = await this.database.messageTemplate.findUnique({
-      where: { organizationId_providerTemplateId: { organizationId, providerTemplateId } },
+      where: { organizationId_providerTemplateId_language: { organizationId, providerTemplateId, language } },
     });
     if (!template) return null;
     return this.toDomain(template);
@@ -23,7 +23,7 @@ export class PrismaTemplateRepository implements TemplateManagementRepository {
   async upsert(input: TemplateCatalogInput): Promise<ApprovedTemplate> {
     return this.database.$transaction(async (transaction) => {
       const existing = await transaction.messageTemplate.findUnique({
-        where: { organizationId_providerTemplateId: { organizationId: input.organizationId, providerTemplateId: input.providerTemplateId } },
+        where: { organizationId_providerTemplateId_language: { organizationId: input.organizationId, providerTemplateId: input.providerTemplateId, language: input.language } },
       });
       const version = (existing?.version ?? 0) + 1;
       const data = {

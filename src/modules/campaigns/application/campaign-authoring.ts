@@ -96,6 +96,7 @@ export class CampaignAuthoringService {
       const template = await this.templates.validateForDispatch({
         organizationId: context.organizationId,
         templateId: input.message.templateId,
+        language: input.message.language,
         variables: input.message.variables,
       });
       if (template.language !== input.message.language) {

@@ -22,7 +22,7 @@ export type TemplateCatalogInput = {
 };
 
 export interface TemplateRepository {
-  findByProviderId(organizationId: string, providerTemplateId: string): Promise<ApprovedTemplate | null>;
+  findByProviderId(organizationId: string, providerTemplateId: string, language: string): Promise<ApprovedTemplate | null>;
 }
 
 export interface TemplateManagementRepository extends TemplateRepository {
