@@ -73,6 +73,18 @@ describe("TemplateCatalog", () => {
       .rejects.toMatchObject({ code: "TEMPLATE_BODY_UNAVAILABLE" });
   });
 
+  it("lists the organization catalog for a reader", async () => {
+    let organizationId: string | undefined;
+    const catalog = new TemplateCatalog({
+      findByProviderId: async () => null,
+      upsert: async () => { throw new Error("not expected"); },
+      list: async (id) => { organizationId = id; return [{ ...approved, name: "welcome_v2" }]; },
+    });
+
+    await expect(catalog.listAuthorized({ userId: "user-2", organizationId: "org-1", roles: ["ANALYST"] })).resolves.toEqual([{ ...approved, name: "welcome_v2" }]);
+    expect(organizationId).toBe("org-1");
+  });
+
   it("records a catalog change with an authorized campaign manager", async () => {
     const saved = { ...approved, status: "PENDING" as const, variables: [] as const };
     const writes: unknown[] = [];

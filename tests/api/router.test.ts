@@ -233,6 +233,16 @@ describe("v1 API router", () => {
     expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"], body: "Halo {{firstName}}" });
   });
 
+  it("lists the template catalog through an authorized route", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/templates"), {
+      ...dependencies(),
+      templates: { listAuthorized: async () => [{ id: "template-1", providerTemplateId: "welcome_v2", name: "welcome_v2", language: "id" }] } as never,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject([{ providerTemplateId: "welcome_v2", language: "id" }]);
+  });
+
   it("synchronizes the template catalog from the provider through an authorized route", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/sync", { method: "POST" }), {
       ...dependencies(),
