@@ -5,6 +5,11 @@ import type { ContactGroup, GroupRepository } from "../domain/group.js";
 export class GroupService {
   constructor(private readonly repository: GroupRepository, private readonly audit?: AuditWriter) {}
 
+  async list(context: AuthorizationContext): Promise<readonly ContactGroup[]> {
+    requirePermission(context, "contact:read");
+    return this.repository.list(context.organizationId);
+  }
+
   async addMember(context: AuthorizationContext, contactId: string, rawName: string): Promise<ContactGroup> {
     requirePermission(context, "contact:write");
     const name = rawName.trim().replace(/\s+/g, " ");

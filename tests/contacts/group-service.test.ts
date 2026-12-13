@@ -19,7 +19,7 @@ describe("GroupService", () => {
   it("audits a group membership change", async () => {
     const events: unknown[] = [];
     const service = new GroupService(
-      { addMember: async (input) => ({ id: "group-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
+      { list: async () => [], addMember: async (input) => ({ id: "group-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
       { record: async (event) => { events.push(event); } },
     );
 

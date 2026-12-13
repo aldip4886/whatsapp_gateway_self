@@ -5,6 +5,11 @@ import type { ContactTag, TagRepository } from "../domain/tag.js";
 export class TagService {
   constructor(private readonly repository: TagRepository, private readonly audit?: AuditWriter) {}
 
+  async list(context: AuthorizationContext): Promise<readonly ContactTag[]> {
+    requirePermission(context, "contact:read");
+    return this.repository.list(context.organizationId);
+  }
+
   async assign(context: AuthorizationContext, contactId: string, rawName: string): Promise<ContactTag> {
     requirePermission(context, "contact:write");
     const name = rawName.trim().replace(/\s+/g, " ");

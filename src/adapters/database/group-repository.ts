@@ -4,6 +4,14 @@ import type { ContactGroup, GroupRepository } from "../../modules/contacts/domai
 export class PrismaGroupRepository implements GroupRepository {
   constructor(private readonly database: DatabaseClient) {}
 
+  async list(organizationId: string): Promise<readonly ContactGroup[]> {
+    return this.database.contactGroup.findMany({
+      where: { organizationId },
+      orderBy: { name: "asc" },
+      select: { id: true, organizationId: true, name: true, key: true },
+    });
+  }
+
   async addMember(input: Parameters<GroupRepository["addMember"]>[0]): Promise<ContactGroup> {
     return this.database.$transaction(async (transaction) => {
       const contact = await transaction.contact.findFirst({ where: { id: input.contactId, organizationId: input.organizationId, deletedAt: null }, select: { id: true } });

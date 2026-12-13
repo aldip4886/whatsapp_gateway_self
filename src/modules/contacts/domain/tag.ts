@@ -13,5 +13,6 @@ export type TagAssignmentInput = {
 };
 
 export interface TagRepository {
+  list(organizationId: string): Promise<readonly ContactTag[]>;
   assign(input: TagAssignmentInput): Promise<ContactTag>;
 }

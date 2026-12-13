@@ -13,5 +13,6 @@ export type GroupMemberInput = {
 };
 
 export interface GroupRepository {
+  list(organizationId: string): Promise<readonly ContactGroup[]>;
   addMember(input: GroupMemberInput): Promise<ContactGroup>;
 }

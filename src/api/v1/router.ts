@@ -110,6 +110,14 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(await dependencies.groups.addMember(context, contactGroupMatch[1]!, body.name), 201);
     }
 
+    if (request.method === "GET" && url.pathname === "/api/v1/tags" && dependencies.tags) {
+      return json(await dependencies.tags.list(context));
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/groups" && dependencies.groups) {
+      return json(await dependencies.groups.list(context));
+    }
+
     if (request.method === "POST" && url.pathname === "/api/v1/segments" && dependencies.segments) {
       const body = await parseJson(request);
       if (!isSegmentCreate(body)) return json({ error: "name, match, and optional string tagIds, groupIds, or fieldRules are required" }, 400);

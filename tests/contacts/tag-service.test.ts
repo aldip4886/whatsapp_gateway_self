@@ -30,7 +30,7 @@ describe("TagService", () => {
   it("audits a tag assignment", async () => {
     const events: unknown[] = [];
     const service = new TagService(
-      { assign: async (input) => ({ id: "tag-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
+      { list: async () => [], assign: async (input) => ({ id: "tag-1", organizationId: input.organizationId, name: input.name, key: input.key }) },
       { record: async (event) => { events.push(event); } },
     );
 

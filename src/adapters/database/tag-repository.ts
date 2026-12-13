@@ -4,6 +4,14 @@ import type { ContactTag, TagRepository } from "../../modules/contacts/domain/ta
 export class PrismaTagRepository implements TagRepository {
   constructor(private readonly database: DatabaseClient) {}
 
+  async list(organizationId: string): Promise<readonly ContactTag[]> {
+    return this.database.tag.findMany({
+      where: { organizationId },
+      orderBy: { name: "asc" },
+      select: { id: true, organizationId: true, name: true, key: true },
+    });
+  }
+
   async assign(input: Parameters<TagRepository["assign"]>[0]): Promise<ContactTag> {
     return this.database.$transaction(async (transaction) => {
       const contact = await transaction.contact.findFirst({
