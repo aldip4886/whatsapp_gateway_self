@@ -43,7 +43,7 @@ describe("campaign form", () => {
 
   it.each([
     [{ name: "" }, "Nama campaign wajib diisi."],
-    [{ senderId: "" }, "Sender ID wajib diisi."],
+    [{ senderId: "" }, "Pilih sender."],
     [{ text: " " }, "Isi pesan teks wajib diisi."],
     [{ audienceIds: [] }, "Pilih minimal satu audiens."],
     [{ messageKind: "template" as const, templateId: "" }, "Pilih template."],

@@ -93,6 +93,12 @@ export function orderedVariableKeys(form: Pick<CampaignForm, "templateId" | "tem
   return [...declared, ...rest];
 }
 
+/** Fills the sender for a new draft when the organization has exactly one active sender. */
+export function withDefaultSender(form: CampaignForm, senders: readonly { id: string }[]): CampaignForm {
+  if (form.senderId || senders.length !== 1) return form;
+  return { ...form, senderId: senders[0]!.id };
+}
+
 export function describeVariableKey(key: string): string {
   const button = /^button\.(\d+)$/.exec(key);
   if (button) return `Tombol #${Number(button[1]) + 1} (akhiran URL)`;
@@ -144,7 +150,7 @@ export function campaignPayloadFromForm(form: CampaignForm): FormResult<Campaign
   const name = form.name.trim();
   if (!name) return { ok: false, error: "Nama campaign wajib diisi." };
   const senderId = form.senderId.trim();
-  if (!senderId) return { ok: false, error: "Sender ID wajib diisi." };
+  if (!senderId) return { ok: false, error: "Pilih sender." };
   const message = messageFromForm(form);
   if (message.ok === false) return { ok: false, error: message.error };
   const audience = audienceFromForm(form);

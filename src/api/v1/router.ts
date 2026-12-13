@@ -16,6 +16,7 @@ import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js"
 import type { TemplateCatalog } from "../../modules/templates/application/template-catalog.js";
 import type { TemplateSynchronizer } from "../../modules/templates/application/template-sync.js";
 import type { CampaignQueryService } from "../../modules/campaigns/application/campaign-queries.js";
+import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
 import { renderTemplatePreview } from "../../modules/templates/application/template-preview.js";
@@ -41,6 +42,7 @@ export type ApiDependencies = {
   templates?: Pick<TemplateCatalog, "upsertAuthorized" | "previewAuthorized" | "listAuthorized">;
   templateSync?: Pick<TemplateSynchronizer, "sync">;
   campaignQueries?: Pick<CampaignQueryService, "list" | "get">;
+  senders?: Pick<SenderDirectory, "listActive">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -271,6 +273,10 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
         message,
       });
       return json(draft, 201);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/senders" && dependencies.senders) {
+      return json(await dependencies.senders.listActive(context));
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/campaigns" && dependencies.campaignQueries) {

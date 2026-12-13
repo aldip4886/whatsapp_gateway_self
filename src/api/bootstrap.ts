@@ -39,6 +39,8 @@ import { PrismaSegmentRepository } from "../adapters/database/segment-repository
 import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
 import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
 import { TemplateSynchronizer } from "../modules/templates/application/template-sync.js";
+import { SenderDirectory } from "../modules/whatsapp/application/sender-directory.js";
+import { PrismaSenderRepository } from "../adapters/database/sender-repository.js";
 import { CampaignQueryService } from "../modules/campaigns/application/campaign-queries.js";
 import { PrismaCampaignQueryRepository } from "../adapters/database/campaign-query-repository.js";
 import { MetaTemplateSource } from "../adapters/whatsapp/meta-template-source.js";
@@ -118,6 +120,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     templates,
     ...(templateSync ? { templateSync } : {}),
     campaignQueries: new CampaignQueryService(new PrismaCampaignQueryRepository(database)),
+    senders: new SenderDirectory(new PrismaSenderRepository(database)),
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },

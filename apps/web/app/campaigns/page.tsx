@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getCampaign, listDraftCampaigns, saveDraft } from "../../lib/campaign-api.js";
-import { campaignFormFromDetail, campaignPayloadFromForm, emptyCampaignForm, type CampaignDetailView, type CampaignForm } from "../../lib/campaign-form.js";
+import { campaignFormFromDetail, campaignPayloadFromForm, emptyCampaignForm, withDefaultSender, type CampaignDetailView, type CampaignForm } from "../../lib/campaign-form.js";
 import { listGroups, listSegments, listTags, type NamedItem } from "../../lib/audience-api.js";
 import { listTemplates, type CatalogTemplate } from "../../lib/template-catalog-api.js";
+import { listSenders, senderLabel, type SenderOption } from "../../lib/sender-api.js";
 import { AudiencePicker } from "./audience-picker.js";
 import { MessageFields } from "./message-fields.js";
 
@@ -17,6 +18,7 @@ function errorMessage(cause: unknown, fallback: string): string {
 export default function CampaignsPage() {
   const [drafts, setDrafts] = useState<CampaignDetailView[]>([]);
   const [templates, setTemplates] = useState<readonly CatalogTemplate[]>([]);
+  const [senders, setSenders] = useState<readonly SenderOption[]>([]);
   const [options, setOptions] = useState<Options>({ tags: [], groups: [], segments: [] });
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [form, setForm] = useState<CampaignForm>(emptyCampaignForm());
@@ -31,8 +33,10 @@ export default function CampaignsPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const [, catalog, tags, groups, segments] = await Promise.all([loadDrafts(), listTemplates(), listTags(), listGroups(), listSegments()]);
+        const [, catalog, tags, groups, segments, activeSenders] = await Promise.all([loadDrafts(), listTemplates(), listTags(), listGroups(), listSegments(), listSenders()]);
         setTemplates(catalog);
+        setSenders(activeSenders);
+        setForm((current) => withDefaultSender(current, activeSenders));
         setOptions({ tags, groups, segments });
       } catch (cause) {
         setError(errorMessage(cause, "Data campaign gagal dimuat."));
@@ -44,7 +48,7 @@ export default function CampaignsPage() {
 
   function startNew() {
     setEditingId(undefined);
-    setForm(emptyCampaignForm());
+    setForm(withDefaultSender(emptyCampaignForm(), senders));
     setMissingAudience(false);
     setError("");
     setStatus("");
@@ -107,7 +111,15 @@ export default function CampaignsPage() {
         {missingAudience && <p role="alert">Draft ini dibuat sebelum pilihan audiens disimpan. Pilih ulang audiensnya sebelum menyimpan.</p>}
         <form onSubmit={save} style={{ display: "grid", gap: 16 }}>
           <label>Nama campaign<input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-          <label>Sender ID (UUID sender aktif)<input value={form.senderId} onChange={(event) => setForm({ ...form, senderId: event.target.value })} /></label>
+          <label>
+            Sender{" "}
+            <select value={form.senderId} onChange={(event) => setForm({ ...form, senderId: event.target.value })}>
+              <option value="">— pilih sender —</option>
+              {senders.map((sender) => <option key={sender.id} value={sender.id}>{senderLabel(sender)}</option>)}
+              {form.senderId && !senders.some((sender) => sender.id === form.senderId) && <option value={form.senderId}>Sender tidak aktif ({form.senderId})</option>}
+            </select>
+          </label>
+          {senders.length === 0 && !loading && <p role="alert">Belum ada sender aktif. Tambahkan nomor WhatsApp terlebih dahulu.</p>}
           <MessageFields form={form} templates={templates} onChange={setForm} />
           <AudiencePicker form={form} options={options} onChange={setForm} />
           <button disabled={saving}>{saving ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Buat draft"}</button>
