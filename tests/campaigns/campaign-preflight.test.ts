@@ -66,6 +66,22 @@ describe("CampaignPreflight", () => {
     });
   });
 
+  it("validates the campaign template in its selected language", async () => {
+    let validated: unknown;
+    const preflight = createHarness({
+      campaigns: {
+        getForDispatch: async () => ({
+          ...campaign,
+          message: { kind: "template" as const, templateId: "welcome_v2", language: "en", variables: { firstName: "Ari" } },
+        }),
+      },
+      templates: { validateForDispatch: async (input) => { validated = input; throw new Error("stop after template validation"); } },
+    });
+
+    await expect(preflight.validate("campaign-1")).rejects.toMatchObject({ code: "CAMPAIGN_TEMPLATE_INVALID" });
+    expect(validated).toMatchObject({ templateId: "welcome_v2", language: "en" });
+  });
+
   it("rejects an unapproved template before it queues recipients", async () => {
     const preflight = createHarness({
       campaigns: {

@@ -42,12 +42,13 @@ describe("CampaignAuthoringService", () => {
 
   it("accepts a template only after catalog validation", async () => {
     let created: unknown;
+    let validated: unknown;
     const service = new CampaignAuthoringService(
       { createDraft: async (input) => { created = input; return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; } },
       { record: async () => {} },
       1_000,
       senderId,
-      { validateForDispatch: async () => ({ id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["firstName"] }) },
+      { validateForDispatch: async (input) => { validated = input; return { id: "template-1", organizationId: "org-1", providerTemplateId: "welcome_v2", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["firstName"] }; } },
     );
 
     await expect(service.createDraft(context, {
@@ -57,6 +58,7 @@ describe("CampaignAuthoringService", () => {
       message: { kind: "template", templateId: "welcome_v2", language: "id", variables: { firstName: "Ari" } },
     })).resolves.toMatchObject({ id: "campaign-1" });
     expect(created).toMatchObject({ message: { kind: "template", templateId: "welcome_v2" } });
+    expect(validated).toMatchObject({ templateId: "welcome_v2", language: "id" });
   });
 
   it("accepts a tag audience and leaves recipient resolution to the repository", async () => {

@@ -18,8 +18,17 @@ describe("TemplateCatalog", () => {
     await expect(catalog.validateForDispatch({
       organizationId: "org-1",
       templateId: "welcome_v2",
+      language: "id",
       variables: { firstName: "Ari" },
     })).resolves.toEqual(approved);
+  });
+
+  it("looks up the catalog entry for the requested template language", async () => {
+    const lookups: unknown[] = [];
+    const catalog = new TemplateCatalog({ findByProviderId: async (...args) => { lookups.push(args); return { ...approved, language: "en" }; } });
+
+    await catalog.validateForDispatch({ organizationId: "org-1", templateId: "welcome_v2", language: "en", variables: { firstName: "Ari" } });
+    expect(lookups).toEqual([["org-1", "welcome_v2", "en"]]);
   });
 
   it("rejects unapproved templates before dispatch", async () => {
@@ -28,6 +37,7 @@ describe("TemplateCatalog", () => {
     await expect(catalog.validateForDispatch({
       organizationId: "org-1",
       templateId: "welcome_v2",
+      language: "id",
       variables: { firstName: "Ari" },
     })).rejects.toMatchObject({ code: "TEMPLATE_NOT_APPROVED" } satisfies Partial<TemplateCatalogError>);
   });
@@ -38,6 +48,7 @@ describe("TemplateCatalog", () => {
     await expect(catalog.validateForDispatch({
       organizationId: "org-1",
       templateId: "welcome_v2",
+      language: "id",
       variables: { lastName: "Putra" },
     })).rejects.toMatchObject({ code: "TEMPLATE_VARIABLES_INVALID" } satisfies Partial<TemplateCatalogError>);
   });
