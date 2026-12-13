@@ -182,7 +182,7 @@ variabel-variabel itu sudah ada di environment terminal, karena npm tidak
 memuat `.env`.) Contoh hasil:
 
 ```text
-Meta confirmed +1 555-639-0257 (Test Number).
+Meta confirmed +1 555-xxx-xxxx (Test Number).
 WHATSAPP_SENDER_ID=9795d016-e2c3-418e-9e2f-62a0110e635f
 ```
 
