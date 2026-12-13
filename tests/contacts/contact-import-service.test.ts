@@ -30,12 +30,19 @@ describe("ContactImportService", () => {
       findActivePhones: async () => new Set(),
       savePreview: async () => {},
       getPreview: async () => preview,
-      commit: async () => { if (preview.status === "PENDING") { committed.push(...preview.rows.filter((row) => row.status === "VALID")); preview.status = "COMMITTED"; } return preview; },
+      commit: async () => {
+        if (preview.status !== "PENDING") return { preview, committedNow: false };
+        committed.push(...preview.rows.filter((row) => row.status === "VALID"));
+        preview.status = "COMMITTED";
+        return { preview, committedNow: true };
+      },
     };
-    const service = new ContactImportService(repository, { record: async () => {} });
+    const audits: unknown[] = [];
+    const service = new ContactImportService(repository, { record: async (event) => { audits.push(event); } });
 
-    await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 1, skipped: 0, errors: 0 });
-    await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 1, skipped: 0, errors: 0 });
+    await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 1, skipped: 0, errors: 0, alreadyCommitted: false });
+    await expect(service.commit(manager, preview.id)).resolves.toEqual({ previewId: preview.id, imported: 0, skipped: 0, errors: 0, alreadyCommitted: true });
     expect(committed).toHaveLength(1);
+    expect(audits).toHaveLength(1);
   });
 });
