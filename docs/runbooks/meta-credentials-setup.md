@@ -100,14 +100,58 @@ bukan tunnel sementara.
 
 ## 6. Daftarkan webhook di Meta
 
-1. Jalankan API dulu (lihat README) dan tunnel dari langkah 5.
-2. Di dasbor aplikasi → **WhatsApp → Configuration** → bagian "Webhook" → "Edit":
-   - Callback URL: URL dari langkah 5 (diakhiri `/webhooks/whatsapp`).
-   - Verify token: nilai `WHATSAPP_WEBHOOK_VERIFY_TOKEN`.
-3. Klik "Verify and save". Jika gagal, periksa API berjalan, tunnel aktif, dan
-   verify token sama persis.
-4. Pada "Webhook fields", klik "Subscribe" untuk **messages** (berisi status
-   terkirim/dibaca dan pesan masuk).
+Meta memverifikasi webhook dengan memanggil URL Anda, jadi API harus sudah
+berjalan dan `.env` sudah berisi `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (langkah 7)
+sebelum Anda menekan "Verify and save".
+
+1. **Jalankan API** di terminal tersendiri dan biarkan terbuka. API tidak
+   memuat `.env` sendiri, jadi muat lewat Node:
+
+   ```powershell
+   npm run db:migrate
+   node --env-file=.env node_modules/tsx/dist/cli.mjs src/api/main.ts
+   ```
+
+   Cek `http://localhost:3000/health/ready`; jawabannya harus
+   `{"ready":true,"checks":{"database":"ok","redis":"ok"}}`. Alamat lain seperti
+   `/` menjawab `Authentication required.`, dan itu normal.
+2. **Jalankan tunnel** dari langkah 5 di terminal lain (`ngrok http 3000`).
+   Error ngrok `ERR_NGROK_8012` berarti tunnel hidup tetapi API di port 3000
+   belum berjalan.
+3. **Uji jabat tangan secara lokal** sebelum ke dasbor Meta. Perintah ini meniru
+   panggilan verifikasi Meta; jawabannya harus `12345`:
+
+   ```powershell
+   $verify = (Select-String -Path .env -Pattern '^WHATSAPP_WEBHOOK_VERIFY_TOKEN=(.*)$').Matches[0].Groups[1].Value
+   curl.exe -s -G http://localhost:3000/webhooks/whatsapp --data-urlencode "hub.mode=subscribe" --data-urlencode "hub.verify_token=$verify" --data-urlencode "hub.challenge=12345"
+   ```
+
+   Jawaban 403 berarti token tidak cocok. Periksa nama variabel di `.env` (harus
+   persis `WHATSAPP_WEBHOOK_VERIFY_TOKEN`) dan jangan ada spasi di sekitar `=`.
+4. Di https://developers.facebook.com/apps → aplikasi Anda → **WhatsApp →
+   Configuration** → bagian "Webhook" → "Edit":
+   - Callback URL: `https://<alamat-tunnel>/webhooks/whatsapp`.
+   - Verify token: nilai `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, sama persis.
+5. Klik "Verify and save". Jika gagal padahal uji lokal di butir 3 berhasil,
+   tunnel-lah yang bermasalah: buka alamat tunnel di browser untuk memastikan.
+6. Pada "Webhook fields", klik "Subscribe" untuk **messages** (berisi status
+   `sent`/`delivered`/`read` dan pesan masuk).
+7. **Langganankan aplikasi Anda ke WABA.** Verifikasi yang berhasil belum
+   cukup: Meta hanya mengirim event WABA ke aplikasi yang berlangganan ke WABA
+   itu. Periksa dan langganankan dengan token dari langkah 3:
+
+   ```powershell
+   node --env-file=.env -e "const u='https://graph.facebook.com/'+process.env.WHATSAPP_API_VERSION+'/'+process.env.WHATSAPP_BUSINESS_ACCOUNT_ID+'/subscribed_apps', h={authorization:'Bearer '+process.env.WHATSAPP_ACCESS_TOKEN}; fetch(u,{headers:h}).then(r=>r.json()).then(j=>console.log('sekarang:', JSON.stringify(j.data.map(a=>a.whatsapp_business_api_data.name))))"
+   node --env-file=.env -e "const u='https://graph.facebook.com/'+process.env.WHATSAPP_API_VERSION+'/'+process.env.WHATSAPP_BUSINESS_ACCOUNT_ID+'/subscribed_apps', h={authorization:'Bearer '+process.env.WHATSAPP_ACCESS_TOKEN}; fetch(u,{method:'POST',headers:h}).then(r=>r.json()).then(j=>console.log(JSON.stringify(j)))"
+   ```
+
+   Perintah pertama hanya membaca. Jika daftarnya tidak memuat nama aplikasi
+   Anda (misalnya hanya "WA DevX Webhook Events 1P App" milik Meta), jalankan
+   perintah kedua; jawabannya `{"success":true}`. Tanpa langkah ini pesan tetap
+   terkirim, tetapi status `delivered`/`read` tidak pernah sampai ke gateway.
+
+Alamat ngrok dan `trycloudflare.com` gratis berganti setiap kali tunnel
+dijalankan ulang. Setiap kali itu terjadi, ulangi butir 4–5 dengan alamat baru.
 
 ## 7. Isi `.env`
 
@@ -124,17 +168,27 @@ WHATSAPP_SENDER_ID=<UUID sender di database, lihat langkah 8>
 ## 8. Daftarkan nomor sebagai sender di database
 
 `WHATSAPP_SENDER_ID` adalah UUID baris `Sender` milik gateway, bukan ID dari
-Meta. Buat baris itu dengan skrip berikut setelah `npm run db:migrate`:
+Meta. Buat baris itu dengan skrip berikut setelah `npm run db:migrate`, dari
+folder proyek:
 
 ```powershell
 $env:ORGANIZATION_NAME = "Dev Organization"   # organisasi pemilik nomor
-npm run sender:register
+node --env-file=.env node_modules/tsx/dist/cli.mjs scripts/register-sender.ts
 ```
 
 Skrip membaca `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_API_VERSION`,
 `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_PHONE_NUMBER_ID`, dan `DATABASE_URL`
-dari environment. Muat `.env` lebih dulu, misalnya dengan
-`node --env-file=.env node_modules/tsx/dist/cli.mjs scripts/register-sender.ts`.
+dari `.env`. (`npm run sender:register` juga bisa dipakai, tetapi hanya jika
+variabel-variabel itu sudah ada di environment terminal, karena npm tidak
+memuat `.env`.) Contoh hasil:
+
+```text
+Meta confirmed +1 555-639-0257 (Test Number).
+WHATSAPP_SENDER_ID=9795d016-e2c3-418e-9e2f-62a0110e635f
+```
+
+Tambahkan baris `WHATSAPP_SENDER_ID=...` itu ke `.env`, lalu restart API
+(`Ctrl+C`, jalankan lagi) agar nilainya terbaca. Worker wajib memakai nilai ini.
 
 Yang dilakukan skrip:
 
@@ -146,37 +200,113 @@ Yang dilakukan skrip:
 
 Untuk uji lokal dengan data seed, pakai `ORGANIZATION_NAME="Dev Organization"`
 agar sesi admin dari `npm run db:seed:dev` bisa melihat sender baru. Skrip akan
-memperingatkan bahwa "Dev Sender" masih aktif; di dropdown draft campaign, pilih
-sender dengan nomor asli.
+memperingatkan bahwa "Dev Sender" (sender dummy dari seed) masih aktif. Karena
+deployment hanya boleh punya satu sender aktif, nonaktifkan sender dummy itu
+(barisnya tidak dihapus dan bisa diaktifkan lagi):
+
+```powershell
+docker exec whatsapp_gateway_self-postgres-1 psql -U postgres -d whatsapp_gateway -c "UPDATE \""Sender\"" SET \""isActive\""=false WHERE \""providerPhoneNumberId\""='dev-phone-number';"
+```
 
 ## 9. Uji
 
-1. **Template.** Buat template di **WhatsApp Manager → Message templates**,
-   tunggu statusnya "Active", lalu klik "Sinkronkan dari Meta" di `/templates`.
-   Template uji `hello_world` (bahasa `en_US`) biasanya sudah tersedia.
-2. **Penerima.** Consent dicatat per sender, jadi kontak seed tidak berlaku untuk
-   nomor asli. Daftarkan nomor WhatsApp Anda (yang terdaftar di langkah 2) dan
-   catat consent-nya untuk sender asli. Dengan cookie sesi di `$session`:
+Uji kirim pertama memakai template `hello_world` (bahasa `en_US`) yang sudah
+disediakan Meta untuk setiap WABA, sehingga tidak perlu menunggu persetujuan
+template. Urutan ini sudah dijalankan berhasil pada 2026-12-13.
 
-   ```powershell
-   $h = @("-H", "content-type: application/json", "-b", "wgw_session=$session")
-   curl.exe -s @h -d '{"phone":"+62812xxxxxxx","name":"Uji Saya"}' http://localhost:3000/api/v1/contacts
-   # pakai "id" dari jawaban di atas:
-   curl.exe -s @h -d '{"senderId":"<WHATSAPP_SENDER_ID>","status":"OPTED_IN","source":"manual-test","scope":"marketing"}' http://localhost:3000/api/v1/contacts/<id>/consent
-   ```
+**Prasyarat**
 
-3. **Kirim.** Jalankan API dan worker (`npm run start:api`, `npm run start:worker`).
-   Buat draft di `/campaigns` dengan sender asli, audiens "ID kontak" berisi
-   kontak tadi, lalu kirim:
+- Langkah 6 selesai: API berjalan (dengan `.env` yang sudah berisi
+  `WHATSAPP_SENDER_ID`) dan webhook terverifikasi.
+- Nomor WhatsApp penerima sudah ada di daftar "To" pada halaman API Setup
+  (langkah 2). Nomor tes Meta hanya bisa mengirim ke nomor di daftar itu.
+- Cookie sesi admin: nilai `wgw_session` yang dicetak `npm run db:seed:dev`.
 
-   ```powershell
-   curl.exe -s -X POST -b "wgw_session=$session" http://localhost:3000/api/v1/campaigns/<campaign-id>/dispatch
-   ```
+**1. Jalankan worker** di terminal ketiga dan biarkan terbuka. Worker inilah yang
+mengirim pesan ke Meta dan memproses status dari webhook:
 
-   Jika jawabannya meminta persetujuan (campaign di atas ambang
-   `CAMPAIGN_APPROVAL_THRESHOLD`), panggil dulu `POST .../<campaign-id>/approve`.
-4. **Periksa.** Pesan masuk di HP. Log API menerima webhook status
-   `sent` → `delivered` → `read`.
+```powershell
+node --env-file=.env node_modules/tsx/dist/cli.mjs src/workers/main.ts
+```
+
+**2. Siapkan sesi PowerShell** di terminal keempat. Gunakan `Invoke-RestMethod`,
+bukan `curl.exe`, karena PowerShell 5.1 membuang tanda kutip di dalam JSON yang
+diteruskan ke program luar:
+
+```powershell
+$session = "<nilai wgw_session dari npm run db:seed:dev>"
+$senderId = "<WHATSAPP_SENDER_ID>"
+$web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$web.Cookies.Add((New-Object System.Net.Cookie("wgw_session", $session, "/", "localhost")))
+function Invoke-Gateway($Method, $Path, $Body) {
+  $params = @{ Method = $Method; Uri = "http://localhost:3000$Path"; WebSession = $web }
+  if ($Body) { $params.ContentType = "application/json"; $params.Body = ($Body | ConvertTo-Json -Depth 5 -Compress) }
+  Invoke-RestMethod @params
+}
+Invoke-Gateway GET "/api/v1/senders"   # harus menampilkan sender asli Anda
+```
+
+**3. Sinkronkan template dari Meta.** Hasilnya menyebut jumlah template yang
+dibuat atau diperbarui. Template dummy dari seed yang tidak ada di Meta akan
+dinonaktifkan (`deactivated`), dan itu wajar:
+
+```powershell
+Invoke-Gateway POST "/api/v1/templates/sync"
+```
+
+Tombol "Sinkronkan dari Meta" di halaman `/templates` melakukan hal yang sama.
+
+**4. Daftarkan penerima dan consent-nya.** Consent dicatat per sender, jadi
+kontak seed tidak berlaku untuk nomor asli. Mendaftarkan nomor yang sudah ada
+aman: API mengembalikan kontak yang sama.
+
+```powershell
+$contact = Invoke-Gateway POST "/api/v1/contacts" @{ phone = "+62812xxxxxxx"; name = "Uji Saya" }
+Invoke-Gateway POST "/api/v1/contacts/$($contact.id)/consent" @{ senderId = $senderId; status = "OPTED_IN"; source = "manual-test"; scope = "marketing" }
+```
+
+**5. Buat draft campaign.** `templateId` berisi nama template di Meta
+(`hello_world`), bukan UUID dari database:
+
+```powershell
+$campaign = Invoke-Gateway POST "/api/v1/campaigns" @{
+  name = "Uji kirim pertama"; senderId = $senderId; contactIds = @($contact.id)
+  message = @{ kind = "template"; templateId = "hello_world"; language = "en_US"; variables = @{} }
+}
+$campaign   # state DRAFT, recipientCount 1
+```
+
+Draft yang sama juga bisa dibuat dari halaman `/campaigns`.
+
+**6. Kirim:**
+
+```powershell
+Invoke-Gateway POST "/api/v1/campaigns/$($campaign.id)/dispatch"   # queued: 1, suppressed: 0
+```
+
+Jika `suppressed` bernilai 1, consent di butir 4 belum tercatat untuk sender
+ini. Jika API meminta persetujuan (campaign di atas ambang
+`CAMPAIGN_APPROVAL_THRESHOLD`), panggil dulu
+`Invoke-Gateway POST "/api/v1/campaigns/$($campaign.id)/approve"`.
+
+**7. Periksa hasilnya.** Pesan "Hello World" masuk di HP dalam beberapa detik.
+Di database, status kiriman harus `SENT` dan memiliki ID pesan dari Meta:
+
+```powershell
+docker exec whatsapp_gateway_self-postgres-1 psql -U postgres -d whatsapp_gateway -c "SELECT status, \""failureClass\"", \""errorReason\"", \""providerMessageId\"" IS NOT NULL AS diterima_meta FROM \""MessageSendOutcome\"" ORDER BY \""createdAt\"" DESC LIMIT 5;"
+```
+
+Webhook status dari Meta (`sent` → `delivered` → `read`) tercatat di tabel
+`WebhookEvent`. Jika tabel itu kosong padahal pesan sudah masuk di HP, periksa
+langkah 6: tunnel masih hidup, Callback URL memakai alamat tunnel terbaru, dan
+field **messages** sudah di-subscribe.
+
+```powershell
+docker exec whatsapp_gateway_self-postgres-1 psql -U postgres -d whatsapp_gateway -c "SELECT \""receivedAt\"", \""processedAt\"", payload#>>'{entry,0,changes,0,value,statuses,0,status}' AS status FROM \""WebhookEvent\"" ORDER BY \""receivedAt\"" DESC LIMIT 5;"
+```
+
+Jika status kiriman `FAILED`, kolom `errorReason` memuat pesan dari Meta. Lihat
+juga tabel "Masalah umum" di bawah.
 
 ## Masalah umum
 

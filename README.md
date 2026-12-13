@@ -52,6 +52,9 @@ For host-based development, start only infrastructure with
 `docker compose up -d postgres redis`, generate the Prisma client with
 `npm run db:generate`, apply migrations with `npm run db:migrate`, then run the
 API and worker separately with `npm run start:api` and `npm run start:worker`.
+Those scripts read only the shell environment; to load `.env`, run
+`node --env-file=.env node_modules/tsx/dist/cli.mjs src/api/main.ts` (and
+`src/workers/main.ts` for the worker).
 
 To try the admin pages without Meta credentials, run `npm run db:seed:dev`
 after migrating. It refuses production and non-local database hosts, then

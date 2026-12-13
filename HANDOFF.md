@@ -51,5 +51,6 @@
 
 ## Next work
 
-- Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button).
-- Verify the worker end to end with Redis: approve and dispatch a seeded draft once a Meta test number exists.
+- Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button). The plain `hello_world` template was sent and accepted on 2026-12-13 (runbook step 9).
+- Fix the dispatch race seen in that first live send: the worker can pick a job while the campaign is still `QUEUED`; its `job.moveToDelayed` + `DelayedError` path then intermittently loses the BullMQ 6 lock ("Missing lock ... moveToDelayed / moveToFinished"), leaving the job active until the stalled check (~30 s) retries it. No duplicate send (the outcome claim blocks it), but sends are delayed and the log is noisy. Options: move the campaign to `RUNNING` before enqueueing, or replace the delay with a plain retryable throw.
+- Confirm status webhooks (`delivered`/`read`) reach `WebhookEvent` after the app is subscribed to the WABA (runbook step 6.7).
