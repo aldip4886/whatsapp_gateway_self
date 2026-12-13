@@ -37,7 +37,7 @@ export type ApiDependencies = {
   tags?: TagService;
   groups?: GroupService;
   segments?: SegmentService;
-  templates?: Pick<TemplateCatalog, "upsertAuthorized" | "previewAuthorized">;
+  templates?: Pick<TemplateCatalog, "upsertAuthorized" | "previewAuthorized" | "listAuthorized">;
   templateSync?: Pick<TemplateSynchronizer, "sync">;
 };
 
@@ -141,6 +141,10 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/queues" && dependencies.queueOperations) {
       return json({ queues: await dependencies.queueOperations.snapshot(context) });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/templates" && dependencies.templates) {
+      return json(await dependencies.templates.listAuthorized(context));
     }
 
     if (request.method === "POST" && url.pathname === "/api/v1/templates/sync" && dependencies.templateSync) {

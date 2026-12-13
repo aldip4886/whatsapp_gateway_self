@@ -49,4 +49,5 @@ export interface TemplateRepository {
 
 export interface TemplateManagementRepository extends TemplateRepository {
   upsert(input: TemplateCatalogInput): Promise<ApprovedTemplate>;
+  list(organizationId: string): Promise<readonly CatalogTemplate[]>;
 }

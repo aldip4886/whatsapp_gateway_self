@@ -1,6 +1,6 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import type { AuditWriter } from "../../../platform/audit.js";
-import type { ApprovedTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateRepository } from "../domain/types.js";
+import type { ApprovedTemplate, CatalogTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateRepository } from "../domain/types.js";
 import { renderTemplatePreview, type TemplatePreview } from "./template-preview.js";
 
 /** Meta's limit for template body text. */
@@ -47,6 +47,14 @@ export class TemplateCatalog implements TemplateDispatchValidator {
       throw new TemplateCatalogError("TEMPLATE_VARIABLES_INVALID", "Template variables do not match the approved template.");
     }
     return template;
+  }
+
+  async listAuthorized(context: AuthorizationContext): Promise<readonly CatalogTemplate[]> {
+    requirePermission(context, "template:read");
+    if (!("list" in this.repository) || typeof this.repository.list !== "function") {
+      throw new Error("Template catalog listing is unavailable.");
+    }
+    return this.repository.list(context.organizationId);
   }
 
   async previewAuthorized(context: AuthorizationContext, input: TemplatePreviewInput): Promise<TemplatePreview> {
