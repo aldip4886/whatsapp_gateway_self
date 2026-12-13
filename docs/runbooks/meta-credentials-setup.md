@@ -413,7 +413,9 @@ Setiap baris yang `BLOCKED` disertai kode dan penyebabnya. Penyebab yang umum:
   di **Business Settings → Business info**.
 
 Kode `138024`/`138025` (SIP) hanya terkait fitur panggilan dan tidak
-menghalangi pengiriman pesan. Setelah masalahnya beres, jalankan lagi perintah
+menghalangi pengiriman pesan. Status `LIMITED` dengan `141010` saja ternyata
+belum cukup: pada 2026-12-13, setelah pembayaran dan profil dibereskan, kiriman
+masih ditolak `131031` sampai verifikasi bisnis selesai. Setelah masalahnya beres, jalankan lagi perintah
 di atas sampai baris `WABA` dan `BUSINESS` menjadi `AVAILABLE`, lalu ulangi
 langkah 9.
 
