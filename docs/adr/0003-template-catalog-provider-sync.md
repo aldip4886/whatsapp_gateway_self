@@ -23,6 +23,10 @@ The catalog key is `(organizationId, providerTemplateId, language)` (migration `
 
 Synchronization runs inside the request because it is operator-triggered and bounded (at most 50 pages of 100 templates).
 
+### Amendment 2026-12-13: component-scoped variables
+
+Templates with named parameters, text or media headers, and URL button variables are now synchronized instead of skipped. Catalog variable keys name the component they fill: body `1`…`n` or `first_name`, header text `header.1` or `header.store`, media header `header.image|video|document` (an HTTPS URL), and URL button `button.<index>`. The catalog stores `parameterFormat` (`POSITIONAL` by default, migration `0017_template_parameter_format`). Campaign authoring copies `NAMED` onto the stored template message, and preflight rejects the campaign if the catalog format changed since then. The Meta adapter builds the header, body, and button components and adds `parameter_name` only for named templates. Existing catalog rows stay positional and send their body values in insertion order as before. OTP, copy-code, flow, and catalog buttons and location headers are still skipped.
+
 ## Consequences
 
-Every language variant of a template can be targeted by campaigns. Manually entered catalog rows that Meta does not know are paused on the next sync, because Meta would reject them at send time. Named parameters and header or button parameters need send-path support before their templates can be synchronized. If template counts grow or sync must be scheduled, move it to a durable background job.
+Every language variant of a template can be targeted by campaigns. Manually entered catalog rows that Meta does not know are paused on the next sync, because Meta would reject them at send time. If template counts grow or sync must be scheduled, move it to a durable background job.

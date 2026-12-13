@@ -51,4 +51,17 @@ RED: the catalog and route had no listing, and the web modules did not exist. GR
 
 Not verified: the page was not exercised in a browser against a running API.
 
+## 2026-12-13: named, header, and button parameters
+
+| Guarantee | Test target | Result |
+| --- | --- | --- |
+| Adapter orders positional values numerically, keeps legacy names positional, sends `parameter_name` for named templates, maps header text, media header links, and URL buttons, and omits empty components | `tests/whatsapp/meta-cloud-api.test.ts` | PASS |
+| Sync maps named, header, media header, and URL button variables to component keys, and still skips OTP buttons, location headers, invalid names, and gaps | `tests/whatsapp/meta-template-source.test.ts` | PASS |
+| Parameter format is stored, compared during sync (absent = positional), copied onto campaign messages, and checked in preflight | `tests/templates/prisma-template-repository.test.ts`, `tests/templates/template-sync.test.ts`, `tests/campaigns/campaign-authoring.test.ts`, `tests/campaigns/campaign-preflight.test.ts` | PASS |
+| Media header values must be HTTPS URLs | `tests/templates/template-catalog.test.ts` | PASS |
+
+RED: 12 tests failed (the numeric-ordering test already passed because JavaScript orders integer-like keys). GREEN: `npm run typecheck; npm test` passed 213 tests in 53 files.
+
+Not verified: migration `0017_template_parameter_format` on a live database, and sends against the live Meta API.
+
 Coverage: no coverage script is configured. Full-suite and release checks are recorded in the final handoff after execution.

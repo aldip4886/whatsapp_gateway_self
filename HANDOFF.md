@@ -24,7 +24,8 @@
 - `PATCH /api/v1/segments/:id` replaces a saved segment's complete rule set transactionally, after rechecking all referenced tags and groups within the authorized organization. It records `contact.segment.updated`.
 - `GET /api/v1/segments` returns only saved segments in the authorized organization for campaign audience selection.
 - The template catalog is unique per `(organization, providerTemplateId, language)`; dispatch validation uses the campaign message language.
-- `POST /api/v1/templates/sync` (`template:write`) mirrors Meta templates into the catalog when `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID` are set. It skips templates that need named, header, or button parameters, and pauses vanished sendable entries (ADR 0003).
+- `POST /api/v1/templates/sync` (`template:write`) mirrors Meta templates into the catalog when `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID` are set. It skips OTP/copy-code/flow buttons and location headers, and pauses vanished sendable entries (ADR 0003).
+- Template variable keys are component-scoped (`1`/`first_name`, `header.x`, `header.image|video|document`, `button.<index>`). `parameterFormat` lives on the catalog and is copied onto campaign messages; preflight rejects drift (ADR 0003 amendment).
 - Synchronized templates store Meta BODY text (`MessageTemplate.body`). `POST /api/v1/campaigns/preview` with `templateId` + `language` renders that stored body; the free-text `body` form still works.
 - Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
@@ -44,10 +45,10 @@
 - Apply migration `0011_contact_tags` through the coordinated deployment process.
 - Apply migration `0012_contact_groups` through the coordinated deployment process.
 - Apply migration `0013_contact_segments` through the coordinated deployment process.
-- Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, and `0016_template_body` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
+- Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, `0016_template_body`, and `0017_template_parameter_format` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
 
-- Support named, header, and button template parameters in the send path, then stop skipping those templates during sync.
+- Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button).
 - Add campaign DRAFT edit UI, including saved-segment field-rule authoring.

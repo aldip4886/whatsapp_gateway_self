@@ -105,8 +105,11 @@ When `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID` are set,
 `POST /api/v1/templates/sync` (`template:write`) mirrors the WhatsApp Business
 Account templates into the catalog. It returns `created`, `updated`,
 `unchanged`, `deactivated`, and `skipped` (with a reason per template).
-Templates with named parameters, media headers, or header/button variables are
-skipped. Positional body variables are stored as `"1"`, `"2"`, and so on.
+Variable keys name the component they fill: body `"1"`, `"2"` or
+`"first_name"`, header text `"header.1"`, media header `"header.image"` (an
+HTTPS URL; also `video` and `document`), and URL button `"button.<index>"`.
+Campaign `variables` must use the same keys. Templates with OTP, copy-code, or
+flow buttons, or a location header, are skipped.
 Sendable entries that no longer exist at Meta are set to `PAUSED`. See
 `docs/adr/0003-template-catalog-provider-sync.md`.
 
