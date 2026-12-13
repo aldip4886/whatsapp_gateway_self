@@ -2,7 +2,7 @@ import { requirePermission, type AuthorizationContext } from "../../../platform/
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { ApprovedTemplate, CatalogTemplate, TemplateCatalogInput, TemplateManagementRepository, TemplateRepository } from "../domain/types.js";
 import { renderTemplatePreview, type TemplatePreview } from "./template-preview.js";
-import { variableSlot } from "../domain/template-variables.js";
+import { hasPositionalNames, variableSlot } from "../domain/template-variables.js";
 
 function isHttpsUrl(value: string): boolean {
   try {
@@ -49,6 +49,9 @@ export class TemplateCatalog implements TemplateDispatchValidator {
     const template = await this.repository.findByProviderId(input.organizationId, input.templateId, input.language);
     if (!template) throw new TemplateCatalogError("TEMPLATE_NOT_FOUND", "Template was not found for the authorized organization.");
     if (template.status !== "APPROVED") throw new TemplateCatalogError("TEMPLATE_NOT_APPROVED", "Template is not approved for sending.");
+    if (template.parameterFormat !== "NAMED" && !hasPositionalNames(template.variables)) {
+      throw new TemplateCatalogError("TEMPLATE_VARIABLES_INVALID", "Positional template variables must be numbered; mark the template NAMED or synchronize it from the provider.");
+    }
 
     const expected = new Set(template.variables);
     const received = Object.keys(input.variables);
@@ -89,6 +92,9 @@ export class TemplateCatalog implements TemplateDispatchValidator {
     }
     if (input.variables.some((name) => !name.trim()) || new Set(input.variables).size !== input.variables.length) {
       throw new Error("Template variable names must be unique non-empty strings.");
+    }
+    if (input.parameterFormat !== "NAMED" && !hasPositionalNames(input.variables.map((name) => name.trim()))) {
+      throw new Error("Positional templates must use numbered variables such as 1, 2 or header.1; use parameterFormat NAMED for named variables.");
     }
     if (input.body !== undefined && (!input.body.trim() || input.body.length > MAX_TEMPLATE_BODY_LENGTH)) {
       throw new Error(`Template body must contain between 1 and ${MAX_TEMPLATE_BODY_LENGTH} characters.`);

@@ -80,6 +80,19 @@ export function withTemplate(form: CampaignForm, template: Pick<CatalogTemplate,
   };
 }
 
+/**
+ * Variable keys in the order the catalog declares them (header, body, buttons).
+ * Stored drafts come back as JSON objects whose key order is not preserved, so
+ * the catalog is the source of truth; unknown templates fall back to sorted keys.
+ */
+export function orderedVariableKeys(form: Pick<CampaignForm, "templateId" | "templateLanguage" | "variables">, templates: readonly Pick<CatalogTemplate, "providerTemplateId" | "language" | "variables">[]): string[] {
+  const keys = Object.keys(form.variables);
+  const template = templates.find((item) => item.providerTemplateId === form.templateId && item.language === form.templateLanguage);
+  const declared = template ? template.variables.filter((key) => keys.includes(key)) : [];
+  const rest = keys.filter((key) => !declared.includes(key)).sort();
+  return [...declared, ...rest];
+}
+
 export function describeVariableKey(key: string): string {
   const button = /^button\.(\d+)$/.exec(key);
   if (button) return `Tombol #${Number(button[1]) + 1} (akhiran URL)`;

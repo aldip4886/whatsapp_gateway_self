@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { previewTemplate, type TemplatePreview } from "../../lib/campaign-api.js";
-import { describeVariableKey, withTemplate, type CampaignForm, type MediaType, type MessageKind } from "../../lib/campaign-form.js";
+import { describeVariableKey, orderedVariableKeys, withTemplate, type CampaignForm, type MediaType, type MessageKind } from "../../lib/campaign-form.js";
 import type { CatalogTemplate } from "../../lib/template-catalog-api.js";
 
 type Props = {
@@ -23,6 +23,11 @@ export function MessageFields({ form, templates, onChange }: Props) {
     setPreview(null);
     const template = approved.find((item) => templateKey(item) === key);
     onChange(template ? withTemplate(form, template) : { ...form, templateId: "", templateLanguage: "", variables: {} });
+  }
+
+  function setVariable(key: string, value: string) {
+    setPreview(null);
+    onChange({ ...form, variables: { ...form.variables, [key]: value } });
   }
 
   async function runPreview() {
@@ -64,10 +69,10 @@ export function MessageFields({ form, templates, onChange }: Props) {
           {selectedKey && !approved.some((template) => templateKey(template) === selectedKey) && (
             <p role="alert">Template {form.templateId} ({form.templateLanguage}) tidak lagi disetujui. Pilih template lain.</p>
           )}
-          {Object.keys(form.variables).map((key) => (
+          {orderedVariableKeys(form, templates).map((key) => (
             <label key={key}>
               {describeVariableKey(key)}
-              <input value={form.variables[key] ?? ""} onChange={(event) => onChange({ ...form, variables: { ...form.variables, [key]: event.target.value } })} />
+              <input value={form.variables[key] ?? ""} onChange={(event) => setVariable(key, event.target.value)} />
             </label>
           ))}
           {form.templateId && <button type="button" onClick={() => void runPreview()}>Preview body</button>}

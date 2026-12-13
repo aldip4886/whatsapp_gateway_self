@@ -57,6 +57,8 @@ async function parseJson(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+const TEMPLATE_SYNC_NOT_CONFIGURED = "Template synchronization is not configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID.";
+
 export async function handleApiRequest(request: Request, dependencies: ApiDependencies): Promise<Response> {
   try {
     const url = new URL(request.url);
@@ -157,7 +159,8 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(await dependencies.templates.listAuthorized(context));
     }
 
-    if (request.method === "POST" && url.pathname === "/api/v1/templates/sync" && dependencies.templateSync) {
+    if (request.method === "POST" && url.pathname === "/api/v1/templates/sync") {
+      if (!dependencies.templateSync) return json({ error: TEMPLATE_SYNC_NOT_CONFIGURED }, 503);
       return json(await dependencies.templateSync.sync(context), 200);
     }
 

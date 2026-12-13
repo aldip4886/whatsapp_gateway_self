@@ -49,3 +49,13 @@ export function variableSlot(key: string): VariableSlot {
 export function orderParameterNames(names: readonly string[]): readonly string[] {
   return names.every((name) => /^\d+$/.test(name)) ? [...names].sort((left, right) => Number(left) - Number(right)) : names;
 }
+
+const POSITIONAL_NAME = /^[1-9]\d*$/;
+
+/** Positional templates fill text slots by number; named slots need parameterFormat NAMED. */
+export function hasPositionalNames(keys: readonly string[]): boolean {
+  return keys.every((key) => {
+    const slot = variableSlot(key);
+    return (slot.component !== "body" && slot.component !== "header") || POSITIONAL_NAME.test(slot.name);
+  });
+}
