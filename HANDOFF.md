@@ -30,6 +30,14 @@
 - Campaign drafts store their audience selection (`Campaign.audience`, migration 0018). `GET /api/v1/campaigns[?state=]`, `GET /api/v1/campaigns/:id`, `GET /api/v1/tags`, and `GET /api/v1/groups` back the editor pages.
 - Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
+## Live Meta setup (2026-12-13)
+
+- Credentials, webhook (ngrok) and sender are set up locally; `docs/runbooks/meta-credentials-setup.md` records every step, including running the API and worker with `node --env-file=.env`.
+- Registered sender `9795d016-e2c3-418e-9e2f-62a0110e635f` (Meta test number "Test Number"); the seed "Dev Sender" is deactivated. The app is subscribed to the WABA, so status webhooks reach `WebhookEvent`.
+- Send 1 (`hello_world`) was accepted by Meta (`SENT`, wamid stored). Sends 2 and 3 came back `failed` with `131031 Business Account locked`.
+- Meta account health: payment method (141006) and business profile (131000) are fixed; the WABA is `AVAILABLE`, the business is `LIMITED` by pending business verification (141010). Live sends stay blocked until verification passes. Run the health check in the runbook's "Masalah umum" before any further live send.
+- BullMQ 6 rejects custom job IDs containing `:`; dispatch and webhook job IDs are now percent-encoded (`bullMqJobId`). Idempotency keys themselves are unchanged.
+
 ## Validation
 
 - `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/whatsapp_gateway npm run db:validate`
@@ -47,11 +55,11 @@
 - Apply migration `0012_contact_groups` through the coordinated deployment process.
 - Apply migration `0013_contact_segments` through the coordinated deployment process.
 - Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, `0016_template_body`, `0017_template_parameter_format`, and `0018_campaign_audience` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
+- Apply migration `0019_align_id_defaults` (drops ID defaults the schema no longer declares); `npm run db:drift` must exit 0 afterwards.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
 
-- Verify template sends against a Meta test number for each component type (named body, header text, image header, URL button). The plain `hello_world` template was sent and accepted on 2026-12-13 (runbook step 9).
+- After business verification passes: repeat runbook step 9, then verify template sends for each component type (named body, header text, image header, URL button).
 - Fix the dispatch race seen in that first live send: the worker can pick a job while the campaign is still `QUEUED`; its `job.moveToDelayed` + `DelayedError` path then intermittently loses the BullMQ 6 lock ("Missing lock ... moveToDelayed / moveToFinished"), leaving the job active until the stalled check (~30 s) retries it. No duplicate send (the outcome claim blocks it), but sends are delayed and the log is noisy. Options: move the campaign to `RUNNING` before enqueueing, or replace the delay with a plain retryable throw.
-- Status webhooks now reach `WebhookEvent` (app subscribed to the WABA on 2026-12-13). A second `hello_world` send that day came back `failed` with `131031 Business Account locked`: the Meta account is blocked for business-initiated messages (payment method 141006, business verification 141010, incomplete business profile 131000). The owner must fix these in Meta before more live sends; runbook "Masalah umum" has the health check.
 - `account_update` webhooks are logged as `webhook_event_ignored`; consider surfacing account-level events (locks, bans) to admins.
