@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import {
+  campaignFormFromDetail,
+  campaignPayloadFromForm,
+  describeVariableKey,
+  emptyCampaignForm,
+  withTemplate,
+} from "../../apps/web/lib/campaign-form.js";
+
+const senderId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const tagId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+
+describe("campaign form", () => {
+  it("builds a text draft payload for the selected audience source only", () => {
+    const form = { ...emptyCampaignForm(), name: " Promo ", senderId, text: "Halo", audienceSource: "tags" as const, audienceIds: [tagId] };
+
+    expect(campaignPayloadFromForm(form)).toEqual({ ok: true, payload: { name: "Promo", senderId, message: { kind: "text", body: "Halo" }, tagIds: [tagId] } });
+  });
+
+  it("parses contact IDs from free text", () => {
+    const form = { ...emptyCampaignForm(), name: "P", senderId, text: "Halo", audienceSource: "contacts" as const, contactIdsText: `${tagId},\n ${senderId} ` };
+
+    expect(campaignPayloadFromForm(form)).toMatchObject({ ok: true, payload: { contactIds: [tagId, senderId] } });
+  });
+
+  it("builds a template payload with only the catalog variable keys", () => {
+    const template = { id: "t-1", providerTemplateId: "promo", name: "promo", language: "id", category: "MARKETING" as const, status: "APPROVED" as const, variables: ["header.image", "1"] };
+    const form = withTemplate({ ...emptyCampaignForm(), name: "P", senderId, messageKind: "template" as const, audienceSource: "tags" as const, audienceIds: [tagId], variables: { stale: "x" } }, template);
+
+    expect(form.variables).toEqual({ "header.image": "", "1": "" });
+    const filled = { ...form, variables: { "header.image": "https://cdn.example.test/a.jpg", "1": "Ari" } };
+    expect(campaignPayloadFromForm(filled)).toMatchObject({ ok: true, payload: { message: { kind: "template", templateId: "promo", language: "id", variables: { "header.image": "https://cdn.example.test/a.jpg", "1": "Ari" } } } });
+  });
+
+  it("builds a media payload and omits blank optional fields", () => {
+    const form = { ...emptyCampaignForm(), name: "P", senderId, messageKind: "media" as const, mediaType: "image" as const, mediaUrl: "https://cdn.example.test/a.jpg", caption: " ", audienceSource: "tags" as const, audienceIds: [tagId] };
+
+    expect(campaignPayloadFromForm(form)).toMatchObject({ ok: true, payload: { message: { kind: "media", mediaType: "image", url: "https://cdn.example.test/a.jpg" } } });
+    expect(campaignPayloadFromForm(form)).not.toMatchObject({ payload: { message: { caption: expect.anything() } } });
+  });
+
+  it.each([
+    [{ name: "" }, "Nama campaign wajib diisi."],
+    [{ senderId: "" }, "Sender ID wajib diisi."],
+    [{ text: " " }, "Isi pesan teks wajib diisi."],
+    [{ audienceIds: [] }, "Pilih minimal satu audiens."],
+    [{ messageKind: "template" as const, templateId: "" }, "Pilih template."],
+    [{ messageKind: "template" as const, templateId: "promo", templateLanguage: "id", variables: { "1": " " } }, "Isi semua variabel template."],
+    [{ messageKind: "media" as const, mediaUrl: "http://x" }, "URL media harus HTTPS."],
+  ])("rejects an incomplete form %o", (override, error) => {
+    const form = { ...emptyCampaignForm(), name: "P", senderId, text: "Halo", audienceSource: "tags" as const, audienceIds: [tagId], ...override };
+
+    expect(campaignPayloadFromForm(form)).toEqual({ ok: false, error });
+  });
+
+  it("prefills the form from a stored draft and its audience", () => {
+    const form = campaignFormFromDetail({
+      id: "campaign-1", name: "Promo", state: "DRAFT", approved: false, recipientCount: 3, updatedAt: "2026-12-13T00:00:00.000Z",
+      senderId, approvalThreshold: 1000,
+      message: { kind: "template", templateId: "promo", language: "id", variables: { "1": "Ari" }, parameterFormat: "NAMED" },
+      audience: { source: "contacts", ids: [tagId] },
+    });
+
+    expect(form).toMatchObject({ name: "Promo", senderId, messageKind: "template", templateId: "promo", templateLanguage: "id", variables: { "1": "Ari" }, audienceSource: "contacts", contactIdsText: tagId });
+  });
+
+  it("asks for a new audience when the draft has none stored", () => {
+    const form = campaignFormFromDetail({
+      id: "campaign-1", name: "Promo", state: "DRAFT", approved: false, recipientCount: 3, updatedAt: "2026-12-13T00:00:00.000Z",
+      senderId, approvalThreshold: 1000, message: { kind: "text", body: "Halo" }, audience: null,
+    });
+
+    expect(form).toMatchObject({ audienceSource: "tags", audienceIds: [], text: "Halo" });
+  });
+
+  it.each([
+    ["1", "Body {{1}}"],
+    ["first_name", "Body {{first_name}}"],
+    ["header.1", "Header {{1}}"],
+    ["header.image", "Header gambar (URL HTTPS)"],
+    ["header.document", "Header dokumen (URL HTTPS)"],
+    ["button.2", "Tombol #3 (akhiran URL)"],
+  ])("labels variable key %s", (key, label) => {
+    expect(describeVariableKey(key)).toBe(label);
+  });
+});
