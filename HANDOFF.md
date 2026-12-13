@@ -23,6 +23,7 @@
 - `POST /api/v1/segments` stores an audited, organization-scoped tag/group rule with `ANY` or `ALL` semantics. Campaign drafts also accept `segmentIds`; each saved segment resolves active organization contacts before snapshot persistence.
 - `PATCH /api/v1/segments/:id` replaces a saved segment's complete rule set transactionally, after rechecking all referenced tags and groups within the authorized organization. It records `contact.segment.updated`.
 - `GET /api/v1/segments` returns only saved segments in the authorized organization for campaign audience selection.
+- Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
 ## Validation
 
@@ -40,10 +41,10 @@
 - Apply migration `0011_contact_tags` through the coordinated deployment process.
 - Apply migration `0012_contact_groups` through the coordinated deployment process.
 - Apply migration `0013_contact_segments` through the coordinated deployment process.
+- Apply migration `0014_contact_segment_fields` through the coordinated deployment process.
 
 ## Next work
 
 - Add authenticated template catalog UI and provider synchronization.
 - Link preview bodies to synchronized provider template content.
-- Add contact-field filter rules using the saved-segment audience resolver boundary.
-- Add campaign DRAFT edit UI and contact-field filter rules using the saved-segment audience resolver boundary.
+- Add campaign DRAFT edit UI, including saved-segment field-rule authoring.

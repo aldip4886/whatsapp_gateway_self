@@ -105,7 +105,11 @@ Schedule a draft with `POST /api/v1/campaigns/:id/schedule` and a future ISO
 Assign a contact tag with `POST /api/v1/contacts/:id/tags` using a `name`.
 Assign a contact to a group with `POST /api/v1/contacts/:id/groups` using a
 `name`. Create a saved segment with `POST /api/v1/segments`; it accepts a
-`name`, `match` (`ANY` or `ALL`), and one or more `tagIds` or `groupIds`.
+`name`, `match` (`ANY` or `ALL`), and one or more `tagIds`, `groupIds`, or
+`fieldRules`. A field rule is `{ field, operator, value }` where `field` is
+`name` (case-insensitive) or `phoneE164`, and `operator` is `EQUALS`,
+`STARTS_WITH`, or `CONTAINS`; phone values include the leading `+`, for example
+`+6221`.
 Replace its complete rule set with `PATCH /api/v1/segments/:id` using the same
 payload. List available saved segments with `GET /api/v1/segments`. Create a campaign with exactly one audience source: `contactIds`, `tagIds`,
 `groupIds`, or `segmentIds`. Tag, group, and segment audiences resolve active
