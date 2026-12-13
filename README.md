@@ -134,7 +134,11 @@ any earlier approval.
 
 Preview a personalized template body with `POST /api/v1/campaigns/preview`.
 It accepts `body` plus string `variables`, returns `rendered`, and lists each
-unresolved placeholder once in `missingVariables`.
+unresolved placeholder once in `missingVariables`. To preview a catalog
+template instead, send `templateId`, `language`, and `variables`; this renders
+the stored body (synchronized from Meta or set with the optional `body` field
+of `PUT /api/v1/templates/:providerTemplateId`) and requires `template:read`.
+Named (`{{firstName}}`) and positional (`{{1}}`) placeholders are supported.
 
 ## Planned delivery
 

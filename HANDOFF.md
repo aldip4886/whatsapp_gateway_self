@@ -25,6 +25,7 @@
 - `GET /api/v1/segments` returns only saved segments in the authorized organization for campaign audience selection.
 - The template catalog is unique per `(organization, providerTemplateId, language)`; dispatch validation uses the campaign message language.
 - `POST /api/v1/templates/sync` (`template:write`) mirrors Meta templates into the catalog when `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID` are set. It skips templates that need named, header, or button parameters, and pauses vanished sendable entries (ADR 0003).
+- Synchronized templates store Meta BODY text (`MessageTemplate.body`). `POST /api/v1/campaigns/preview` with `templateId` + `language` renders that stored body; the free-text `body` form still works.
 - Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
 ## Validation
@@ -43,12 +44,11 @@
 - Apply migration `0011_contact_tags` through the coordinated deployment process.
 - Apply migration `0012_contact_groups` through the coordinated deployment process.
 - Apply migration `0013_contact_segments` through the coordinated deployment process.
-- Apply migrations `0014_contact_segment_fields` and `0015_template_language_key` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
+- Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, and `0016_template_body` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
 
 - Add authenticated template catalog UI with a sync action (backend sync is done).
-- Store synchronized template body text and link previews to it.
 - Support named, header, and button template parameters in the send path, then stop skipping those templates during sync.
 - Add campaign DRAFT edit UI, including saved-segment field-rule authoring.
