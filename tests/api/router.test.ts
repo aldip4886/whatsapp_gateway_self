@@ -245,6 +245,14 @@ describe("v1 API router", () => {
     await expect(groups.json()).resolves.toEqual([{ id: "group-1", name: "Jakarta" }]);
   });
 
+  it("lists active senders for the draft form", async () => {
+    const senders = [{ id: "sender-1", displayName: "Toko Maju", providerPhoneNumberId: "1234567890" }];
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/senders"), { ...dependencies(), senders: { listActive: async () => senders } } as never);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(senders);
+  });
+
   it("lists campaigns filtered by state", async () => {
     let query: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns?state=DRAFT"), {

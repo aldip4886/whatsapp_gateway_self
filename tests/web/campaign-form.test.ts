@@ -5,6 +5,7 @@ import {
   describeVariableKey,
   emptyCampaignForm,
   orderedVariableKeys,
+  withDefaultSender,
   withTemplate,
 } from "../../apps/web/lib/campaign-form.js";
 
@@ -72,6 +73,15 @@ describe("campaign form", () => {
     });
 
     expect(form).toMatchObject({ audienceSource: "tags", audienceIds: [], text: "Halo" });
+  });
+
+  it("picks the only active sender for a new draft and keeps an explicit choice", () => {
+    const one = [{ id: senderId, displayName: "Toko", providerPhoneNumberId: "1" }];
+    const two = [...one, { id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", displayName: null, providerPhoneNumberId: "2" }];
+
+    expect(withDefaultSender(emptyCampaignForm(), one).senderId).toBe(senderId);
+    expect(withDefaultSender(emptyCampaignForm(), two).senderId).toBe("");
+    expect(withDefaultSender({ ...emptyCampaignForm(), senderId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" }, one).senderId).toBe("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   });
 
   it("orders variable fields as the catalog declares them, not as storage returned them", () => {
