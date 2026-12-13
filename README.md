@@ -91,8 +91,19 @@ Campaign managers can upsert a provider template at
 `language`, `category` (`AUTHENTICATION`, `MARKETING`, or `UTILITY`), `status`
 (`APPROVED`, `PENDING`, `REJECTED`, or `PAUSED`), and a string `variables`
 array. Each update writes an immutable `TemplateChange` history row and audit
-event. Campaign preflight rejects templates that are missing, unapproved, use
-a different language, or have a non-exact variable set.
+event. Catalog entries are unique per template name and language, so the same
+`providerTemplateId` can be stored once per language. Campaign preflight
+rejects templates that are missing in the selected language, unapproved, or
+have a non-exact variable set.
+
+When `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_BUSINESS_ACCOUNT_ID` are set,
+`POST /api/v1/templates/sync` (`template:write`) mirrors the WhatsApp Business
+Account templates into the catalog. It returns `created`, `updated`,
+`unchanged`, `deactivated`, and `skipped` (with a reason per template).
+Templates with named parameters, media headers, or header/button variables are
+skipped. Positional body variables are stored as `"1"`, `"2"`, and so on.
+Sendable entries that no longer exist at Meta are set to `PAUSED`. See
+`docs/adr/0003-template-catalog-provider-sync.md`.
 
 `POST /api/v1/campaigns` accepts normalized `text`, `template`, and `media`
 messages. Template drafts are checked against the approved catalog. Media
