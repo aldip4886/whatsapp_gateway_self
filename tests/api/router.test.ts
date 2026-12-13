@@ -149,6 +149,32 @@ describe("v1 API router", () => {
     expect(segmentInput).toMatchObject({ match: "ALL", tagIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"] });
   });
 
+  it("passes saved segment contact-field rules through an authorized route", async () => {
+    let segmentInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/segments", {
+      method: "POST",
+      body: JSON.stringify({ name: "Jakarta", match: "ANY", fieldRules: [{ field: "phoneE164", operator: "STARTS_WITH", value: "+6221" }] }),
+    }), {
+      ...dependencies(),
+      segments: { create: async (_context: AuthorizationContext, input: unknown) => { segmentInput = input; return { id: "segment-1", organizationId: "org-1", ...input as object }; } } as never,
+    });
+
+    expect(response.status).toBe(201);
+    expect(segmentInput).toMatchObject({ fieldRules: [{ field: "phoneE164", operator: "STARTS_WITH", value: "+6221" }] });
+  });
+
+  it("rejects malformed saved segment contact-field rules", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/segments", {
+      method: "POST",
+      body: JSON.stringify({ name: "Broken", match: "ANY", fieldRules: [{ field: "name", value: 42 }] }),
+    }), {
+      ...dependencies(),
+      segments: { create: async () => { throw new Error("not expected"); } } as never,
+    });
+
+    expect(response.status).toBe(400);
+  });
+
   it("lists saved segments through an authorized route", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/segments"), {
       ...dependencies(),

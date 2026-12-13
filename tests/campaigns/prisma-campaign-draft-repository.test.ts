@@ -52,7 +52,7 @@ describe("PrismaCampaignDraftRepository", () => {
     const requests: unknown[] = [];
     const repository = new PrismaCampaignDraftRepository({
       $transaction: async (callback: (transaction: unknown) => unknown) => callback({
-        contactSegment: { findMany: async (request: unknown) => { requests.push({ segments: request }); return [{ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", match: "ALL", tags: [{ tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" }], groups: [{ groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" }] }]; } },
+        contactSegment: { findMany: async (request: unknown) => { requests.push({ segments: request }); return [{ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", match: "ALL", tags: [{ tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" }], groups: [{ groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" }], fields: [] }]; } },
         contact: { findMany: async (request: unknown) => { requests.push({ contacts: request }); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+628120000001" }]; } },
         campaign: { create: async (request: { data: unknown }) => { requests.push({ campaign: request }); return { id: "campaign-1", organizationId: "org-1", name: "Segment audience", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }; } },
       }),
@@ -67,8 +67,37 @@ describe("PrismaCampaignDraftRepository", () => {
       message: { kind: "text", body: "Hello" },
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
 
-    expect(requests[0]).toEqual({ segments: { where: { organizationId: "org-1", id: { in: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] } }, select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } } } } });
+    expect(requests[0]).toEqual({ segments: { where: { organizationId: "org-1", id: { in: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] } }, select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } }, fields: { select: { field: true, operator: true, value: true } } } } });
     expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, OR: [{ AND: [{ tags: { some: { tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" } } }, { groups: { some: { groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" } } }] }] }, select: { id: true, phoneE164: true } } });
+  });
+
+  it("resolves saved segment contact-field rules against active contacts", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaCampaignDraftRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        contactSegment: { findMany: async () => [{ id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", match: "ANY", tags: [], groups: [], fields: [
+          { field: "phoneE164", operator: "STARTS_WITH", value: "+6221" },
+          { field: "name", operator: "CONTAINS", value: "Budi" },
+          { field: "name", operator: "EQUALS", value: "Siti" },
+        ] }] },
+        contact: { findMany: async (request: unknown) => { requests.push(request); return [{ id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", phoneE164: "+62210000001" }]; } },
+        campaign: { create: async () => ({ id: "campaign-1", organizationId: "org-1", name: "Field audience", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", state: "DRAFT", approvalThreshold: 1000 }) },
+      }),
+    } as never);
+
+    await expect(repository.createDraft({
+      organizationId: "org-1",
+      name: "Field audience",
+      senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      approvalThreshold: 1000,
+      segmentIds: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"],
+      message: { kind: "text", body: "Hello" },
+    })).resolves.toMatchObject({ recipientCount: 1 });
+    expect(requests[0]).toEqual({ where: { organizationId: "org-1", deletedAt: null, OR: [{ OR: [
+      { phoneE164: { startsWith: "+6221" } },
+      { name: { contains: "Budi", mode: "insensitive" } },
+      { name: { equals: "Siti", mode: "insensitive" } },
+    ] }] }, select: { id: true, phoneE164: true } });
   });
 
   it("replaces recipients only for an organization-scoped DRAFT campaign", async () => {
