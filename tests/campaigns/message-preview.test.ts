@@ -9,6 +9,13 @@ describe("renderTemplatePreview", () => {
     })).toEqual({ rendered: "Halo Ari, kode Anda A-123.", missingVariables: [] });
   });
 
+  it("renders positional placeholders used by provider templates", () => {
+    expect(renderTemplatePreview("Hai {{1}}, pesanan {{ 2 }} siap. {{1}}", { "1": "Ari" })).toEqual({
+      rendered: "Hai Ari, pesanan {{ 2 }} siap. Ari",
+      missingVariables: ["2"],
+    });
+  });
+
   it("preserves missing placeholders and reports every missing variable once", () => {
     expect(renderTemplatePreview("Halo {{firstName}}, {{code}}, {{code}}.", {
       firstName: "Ari",

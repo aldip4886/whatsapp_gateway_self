@@ -52,6 +52,13 @@ describe("TemplateSynchronizer", () => {
     ]);
   });
 
+  it("updates a variant when only its provider body text changed", async () => {
+    const { synchronizer, writes } = harness([provider({ body: "Hai {{1}}, selamat datang." })], [stored({ body: "Hai {{1}}." })]);
+
+    await expect(synchronizer.sync(manager)).resolves.toMatchObject({ updated: 1, unchanged: 0 });
+    expect(writes).toEqual([expect.objectContaining({ body: "Hai {{1}}, selamat datang." })]);
+  });
+
   it("pauses sendable catalog entries that no longer exist at the provider", async () => {
     const { synchronizer, writes } = harness([], [stored({}), stored({ id: "t-2", language: "en", status: "REJECTED" }), stored({ id: "t-3", providerTemplateId: "old", name: "old", status: "PENDING" })]);
 

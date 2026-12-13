@@ -44,6 +44,21 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toEqual({ rendered: "Halo Ari, {{code}}.", missingVariables: ["code"] });
   });
 
+  it("previews a catalog template body by template ID and language", async () => {
+    let previewInput: unknown;
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/preview", {
+      method: "POST",
+      body: JSON.stringify({ templateId: "welcome_v2", language: "id", variables: { "1": "Ari" } }),
+    }), {
+      ...dependencies(),
+      templates: { previewAuthorized: async (_context: AuthorizationContext, input: unknown) => { previewInput = input; return { rendered: "Hai Ari", missingVariables: [] }; } } as never,
+    });
+
+    expect(response.status).toBe(200);
+    expect(previewInput).toEqual({ templateId: "welcome_v2", language: "id", variables: { "1": "Ari" } });
+    await expect(response.json()).resolves.toEqual({ rendered: "Hai Ari", missingVariables: [] });
+  });
+
   it("creates a contact and validates the request body", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/contacts", { method: "POST", body: JSON.stringify({ phone: "+628120000001" }) }), dependencies());
     expect(response.status).toBe(201);
@@ -203,7 +218,7 @@ describe("v1 API router", () => {
     let catalogInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/templates/welcome_v2", {
       method: "PUT",
-      body: JSON.stringify({ name: "Welcome", language: "id", category: "UTILITY", status: "PENDING", variables: ["firstName"] }),
+      body: JSON.stringify({ name: "Welcome", language: "id", category: "UTILITY", status: "PENDING", variables: ["firstName"], body: "Halo {{firstName}}" }),
     }), {
       ...dependencies(),
       templates: {
@@ -215,7 +230,7 @@ describe("v1 API router", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"] });
+    expect(catalogInput).toMatchObject({ providerTemplateId: "welcome_v2", variables: ["firstName"], body: "Halo {{firstName}}" });
   });
 
   it("synchronizes the template catalog from the provider through an authorized route", async () => {

@@ -34,6 +34,24 @@ describe("PrismaTemplateRepository", () => {
     expect(requests).toEqual([{ where: { organizationId: "org-1" }, orderBy: [{ providerTemplateId: "asc" }, { language: "asc" }] }]);
   });
 
+  it("stores provider body text on the template and in its change history", async () => {
+    const requests: unknown[] = [];
+    const repository = new PrismaTemplateRepository({
+      $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+        messageTemplate: {
+          findUnique: async () => null,
+          create: async (request: unknown) => { requests.push({ create: request }); return { ...row, body: "Hai {{1}}" }; },
+        },
+        templateChange: { create: async (request: unknown) => { requests.push({ change: request }); return {}; } },
+      }),
+    } as never);
+
+    await expect(repository.upsert({ organizationId: "org-1", providerTemplateId: "welcome_v2", name: "welcome_v2", language: "en", category: "UTILITY", status: "APPROVED", variables: ["1"], body: "Hai {{1}}" }))
+      .resolves.toMatchObject({ body: "Hai {{1}}" });
+    expect(requests[0]).toMatchObject({ create: { data: { body: "Hai {{1}}" } } });
+    expect(requests[1]).toMatchObject({ change: { data: { snapshot: { body: "Hai {{1}}" } } } });
+  });
+
   it("versions each language variant of a template independently", async () => {
     const requests: unknown[] = [];
     const repository = new PrismaTemplateRepository({

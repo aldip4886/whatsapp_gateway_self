@@ -53,6 +53,26 @@ describe("TemplateCatalog", () => {
     })).rejects.toMatchObject({ code: "TEMPLATE_VARIABLES_INVALID" } satisfies Partial<TemplateCatalogError>);
   });
 
+  it("previews the stored body of the selected template language", async () => {
+    const lookups: unknown[] = [];
+    const catalog = new TemplateCatalog({ findByProviderId: async (...args) => { lookups.push(args); return { ...approved, variables: ["1", "2"], body: "Hai {{1}}, kode {{2}}." }; } });
+
+    await expect(catalog.previewAuthorized(
+      { userId: "user-2", organizationId: "org-1", roles: ["ANALYST"] },
+      { templateId: "welcome_v2", language: "id", variables: { "1": "Ari" } },
+    )).resolves.toEqual({ rendered: "Hai Ari, kode {{2}}.", missingVariables: ["2"] });
+    expect(lookups).toEqual([["org-1", "welcome_v2", "id"]]);
+  });
+
+  it("rejects a preview for a template that is missing or has no stored body", async () => {
+    const context = { userId: "user-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER" as const] };
+
+    await expect(new TemplateCatalog({ findByProviderId: async () => null }).previewAuthorized(context, { templateId: "nope", language: "id", variables: {} }))
+      .rejects.toMatchObject({ code: "TEMPLATE_NOT_FOUND" });
+    await expect(new TemplateCatalog({ findByProviderId: async () => approved }).previewAuthorized(context, { templateId: "welcome_v2", language: "id", variables: {} }))
+      .rejects.toMatchObject({ code: "TEMPLATE_BODY_UNAVAILABLE" });
+  });
+
   it("records a catalog change with an authorized campaign manager", async () => {
     const saved = { ...approved, status: "PENDING" as const, variables: [] as const };
     const writes: unknown[] = [];

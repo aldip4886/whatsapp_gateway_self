@@ -17,7 +17,7 @@ describe("MetaTemplateSource", () => {
     ]));
 
     await expect(new MetaTemplateSource({ ...options, transport }).listTemplates()).resolves.toEqual({
-      templates: [{ providerTemplateId: "welcome_v2", name: "welcome_v2", language: "id", category: "UTILITY", status: "APPROVED", variables: ["1", "2"] }],
+      templates: [{ providerTemplateId: "welcome_v2", name: "welcome_v2", language: "id", category: "UTILITY", status: "APPROVED", variables: ["1", "2"], body: "Hai {{1}}, pesanan {{2}} siap. {{1}}" }],
       skipped: [],
     });
     const [url, init] = transport.mock.calls[0]!;
