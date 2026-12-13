@@ -5,9 +5,17 @@ import type { QueueSummary } from "../../platform/queue-operations.js";
 
 export const CAMPAIGN_DISPATCH_QUEUE = "campaign-dispatch";
 
+/**
+ * BullMQ rejects custom job IDs that contain ":" (its Redis key separator).
+ * Percent-encoding keeps every key distinct and leaves plain IDs unchanged.
+ */
+export function bullMqJobId(key: string): string {
+  return encodeURIComponent(key);
+}
+
 export function dispatchJobOptions(job: DispatchJob) {
   return {
-    jobId: job.idempotencyKey,
+    jobId: bullMqJobId(job.idempotencyKey),
     attempts: 4,
     backoff: { type: "exponential" as const, delay: 5_000 },
     removeOnComplete: false,
@@ -25,7 +33,7 @@ export class BullMqDispatchQueue implements DispatchQueue {
   }
 
   async enqueue(job: DispatchJob): Promise<EnqueueResult> {
-    const existing = await this.queue.getJob(job.idempotencyKey);
+    const existing = await this.queue.getJob(bullMqJobId(job.idempotencyKey));
     if (existing) return { enqueued: false, idempotencyKey: job.idempotencyKey };
     const added = await this.queue.add("dispatch-recipient", job, dispatchJobOptions(job));
     return { enqueued: Boolean(added), idempotencyKey: job.idempotencyKey };

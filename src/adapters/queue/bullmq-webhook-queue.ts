@@ -1,6 +1,7 @@
 import { Queue, type ConnectionOptions } from "bullmq";
 import type { WebhookQueue } from "../../modules/webhooks/domain/types.js";
 import type { QueueSummary } from "../../platform/queue-operations.js";
+import { bullMqJobId } from "./bullmq-dispatch-queue.js";
 
 export const WEBHOOK_PROCESSING_QUEUE = "webhook-processing";
 
@@ -12,14 +13,14 @@ export class BullMqWebhookQueue implements WebhookQueue {
   }
 
   async enqueue(eventId: string): Promise<void> {
-    const existing = await this.queue.getJob(eventId);
+    const existing = await this.queue.getJob(bullMqJobId(eventId));
     if (existing) {
       const state = await existing.getState();
       if (state !== "failed") return;
       await existing.remove();
     }
     await this.queue.add("process-webhook-event", { eventId }, {
-      jobId: eventId,
+      jobId: bullMqJobId(eventId),
       attempts: 4,
       backoff: { type: "exponential", delay: 5_000 },
       removeOnComplete: false,
