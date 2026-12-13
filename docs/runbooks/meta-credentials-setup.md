@@ -193,6 +193,7 @@ aplikasi; Meta memeriksa ulang otomatis.
 | Gejala | Penyebab |
 | --- | --- |
 | `Invalid OAuth access token` | Token salah/kedaluwarsa; buat token System User (langkah 3) |
+| "No permissions available" saat Generate token | Aplikasi belum di-assign ke system user; ulangi langkah 3.2 (Apps → Full control), lalu muat ulang dan generate lagi |
 | `(#100) ... does not exist` | WABA ID atau Phone number ID tertukar |
 | `Recipient phone number not in allowed list` | Penerima belum didaftarkan di langkah 2 |
 | Verifikasi webhook gagal | API/tunnel mati, atau verify token berbeda |
