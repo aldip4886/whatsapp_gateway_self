@@ -1,9 +1,12 @@
-import type {
-  NormalizedStatusEvent,
-  NormalizedReplyEvent,
-  ProviderOutboundMessage,
-  ProviderSendResult,
-  WhatsAppProvider,
+import {
+  ACCOUNT_EVENT_FIELDS,
+  type AccountEventField,
+  type NormalizedAccountEvent,
+  type NormalizedStatusEvent,
+  type NormalizedReplyEvent,
+  type ProviderOutboundMessage,
+  type ProviderSendResult,
+  type WhatsAppProvider,
 } from "../../modules/whatsapp/domain/provider.js";
 import type { DispatchFailureClass } from "../../modules/messaging/application/error-classification.js";
 import { orderParameterNames, variableSlot, type HeaderMediaType } from "../../modules/templates/domain/template-variables.js";
@@ -16,6 +19,10 @@ function retryAfterMilliseconds(value: string | null): number | undefined {
   if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1_000);
   const retryAt = Date.parse(value);
   return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
+}
+
+function isAccountEventField(value: unknown): value is AccountEventField {
+  return typeof value === "string" && (ACCOUNT_EVENT_FIELDS as readonly string[]).includes(value);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -179,6 +186,29 @@ export class MetaCloudApi implements WhatsAppProvider {
       }
     }
     return replies;
+  }
+
+  normalizeAccountEvents(payload: unknown): readonly NormalizedAccountEvent[] {
+    const root = asRecord(payload);
+    if (!root || !Array.isArray(root.entry)) return [];
+
+    const events: NormalizedAccountEvent[] = [];
+    for (const entryValue of root.entry) {
+      const entry = asRecord(entryValue);
+      const providerAccountId = typeof entry?.id === "string" ? entry.id : undefined;
+      if (!entry || !providerAccountId || !Array.isArray(entry.changes)) continue;
+      const occurredAt = new Date(typeof entry.time === "number" ? entry.time * 1_000 : Date.now());
+      if (!Number.isFinite(occurredAt.getTime())) continue;
+      for (const changeValue of entry.changes) {
+        const change = asRecord(changeValue);
+        const field = change?.field;
+        const value = asRecord(change?.value);
+        if (!value || !isAccountEventField(field)) continue;
+        const event = typeof value.event === "string" ? value.event : typeof value.decision === "string" ? value.decision : "UNKNOWN";
+        events.push({ providerAccountId, field, event, occurredAt, details: value });
+      }
+    }
+    return events;
   }
 
   private toProviderPayload(message: ProviderOutboundMessage["message"]): Record<string, unknown> {

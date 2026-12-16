@@ -17,6 +17,7 @@ import type { TemplateCatalog } from "../../modules/templates/application/templa
 import type { TemplateSynchronizer } from "../../modules/templates/application/template-sync.js";
 import type { CampaignQueryService } from "../../modules/campaigns/application/campaign-queries.js";
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
+import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
 import { renderTemplatePreview } from "../../modules/templates/application/template-preview.js";
@@ -43,6 +44,7 @@ export type ApiDependencies = {
   templateSync?: Pick<TemplateSynchronizer, "sync">;
   campaignQueries?: Pick<CampaignQueryService, "list" | "get">;
   senders?: Pick<SenderDirectory, "listActive">;
+  accountEvents?: Pick<AccountEventLog, "listRecent">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -155,6 +157,9 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/queues" && dependencies.queueOperations) {
       return json({ queues: await dependencies.queueOperations.snapshot(context) });
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/operations/account-events" && dependencies.accountEvents) {
+      return json({ events: await dependencies.accountEvents.listRecent(context, paginationValue(url, "limit", 20)) });
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/templates" && dependencies.templates) {

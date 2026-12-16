@@ -85,6 +85,7 @@ model Organization {
   tags      Tag[]
   groups    ContactGroup[]
   segments  ContactSegment[]
+  accountEvents WhatsAppAccountEvent[]
 
   @@unique([name])
 }
@@ -133,8 +134,30 @@ model WhatsAppBusinessAccount {
   organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   senders           Sender[]
   sessions          AdminSession[]
+  accountEvents     WhatsAppAccountEvent[]
 
   @@unique([organizationId, providerAccountId])
+}
+
+/// Account-level webhook changes (account_update, account_review_update,
+/// phone_number_quality_update) for admins to see without reading raw payloads.
+model WhatsAppAccountEvent {
+  id             String                  @id @default(uuid()) @db.Uuid
+  organizationId String                  @db.Uuid
+  wabaId         String                  @db.Uuid
+  webhookEventId String                  @db.Uuid
+  sequence       Int
+  field          String
+  event          String
+  details        Json
+  occurredAt     DateTime
+  createdAt      DateTime                @default(now())
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  waba           WhatsAppBusinessAccount @relation(fields: [wabaId], references: [id], onDelete: Restrict)
+  webhookEvent   WebhookEvent            @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  @@unique([webhookEventId, wabaId, sequence])
+  @@index([organizationId, occurredAt])
 }
 
 model Sender {
@@ -395,6 +418,7 @@ model WebhookEvent {
   payload        Json
   receivedAt     DateTime @default(now())
   processedAt    DateTime?
+  accountEvents  WhatsAppAccountEvent[]
 
   @@index([provider, receivedAt])
 }

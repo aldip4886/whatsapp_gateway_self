@@ -1,3 +1,5 @@
+import { AccountAlerts } from "./account-alerts";
+
 export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="id">
@@ -8,6 +10,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
           <a href="/segments">Segment</a>
           <a href="/templates">Katalog template</a>
         </nav>
+        <AccountAlerts />
         {children}
       </body>
     </html>

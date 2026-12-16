@@ -4,6 +4,7 @@ import type { MetaCloudApi } from "../adapters/whatsapp/meta-cloud-api.js";
 import type { NormalizedStatusEvent } from "../modules/whatsapp/domain/provider.js";
 import type { StoredWebhookEvent } from "./webhook-processing-worker.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
+import { recordAccountEvents } from "./account-event-recorder.js";
 
 const priorStatuses: Record<NormalizedStatusEvent["status"], MessageSendStatus[]> = {
   SENT: ["SENDING", "UNKNOWN", "RETRYABLE", "SENT"],
@@ -18,7 +19,8 @@ export function createWebhookStatusProcessor(provider: MetaCloudApi, database: D
 
     const statuses = provider.normalizeStatus(event.payload);
     const replies = provider.normalizeReplies(event.payload);
-    if (statuses.length === 0 && replies.length === 0) {
+    const accountEvents = provider.normalizeAccountEvents(event.payload);
+    if (statuses.length === 0 && replies.length === 0 && accountEvents.length === 0) {
       console.info(JSON.stringify({
         event: "webhook_event_ignored",
         provider: event.provider,
@@ -27,6 +29,7 @@ export function createWebhookStatusProcessor(provider: MetaCloudApi, database: D
       }));
       return;
     }
+    if (accountEvents.length > 0) await recordAccountEvents(database, event, accountEvents);
     for (const status of statuses) {
       const result = await database.messageSendOutcome.updateMany({
         where: {
