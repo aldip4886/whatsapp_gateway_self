@@ -124,6 +124,56 @@ describe("MetaCloudApi", () => {
     expect(provider.normalizeReplies({ entry: [{ changes: [{ value: { messages: [{ id: "wamid.unlinked", timestamp: "1700000000" }] } }] }] })).toEqual([]);
   });
 
+  it("normalizes account-level webhook changes with the WABA ID and entry time", () => {
+    const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport: vi.fn() });
+    const payload = {
+      object: "whatsapp_business_account",
+      entry: [{
+        id: "waba-provider-1",
+        time: 1_765_600_000,
+        changes: [
+          { field: "account_update", value: { phone_number: "15550001111", event: "ACCOUNT_RESTRICTION", restriction_info: [{ restriction_type: "RESTRICTED_BIZ_INITIATED_MESSAGING" }] } },
+          { field: "account_review_update", value: { decision: "REJECTED" } },
+          { field: "phone_number_quality_update", value: { display_phone_number: "15550001111", event: "DOWNGRADE", current_limit: "TIER_1K" } },
+          { field: "messages", value: { statuses: [] } },
+        ],
+      }],
+    };
+
+    expect(provider.normalizeAccountEvents(payload)).toEqual([
+      {
+        providerAccountId: "waba-provider-1",
+        field: "account_update",
+        event: "ACCOUNT_RESTRICTION",
+        occurredAt: new Date(1_765_600_000_000),
+        details: payload.entry[0]!.changes[0]!.value,
+      },
+      {
+        providerAccountId: "waba-provider-1",
+        field: "account_review_update",
+        event: "REJECTED",
+        occurredAt: new Date(1_765_600_000_000),
+        details: { decision: "REJECTED" },
+      },
+      {
+        providerAccountId: "waba-provider-1",
+        field: "phone_number_quality_update",
+        event: "DOWNGRADE",
+        occurredAt: new Date(1_765_600_000_000),
+        details: payload.entry[0]!.changes[2]!.value,
+      },
+    ]);
+  });
+
+  it("ignores account changes without a WABA ID or with a malformed value", () => {
+    const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport: vi.fn() });
+
+    expect(provider.normalizeAccountEvents({ entry: [{ time: 1, changes: [{ field: "account_update", value: { event: "X" } }] }] })).toEqual([]);
+    expect(provider.normalizeAccountEvents({ entry: [{ id: "w", time: 1, changes: [{ field: "account_update", value: "x" }, null] }] })).toEqual([]);
+    expect(provider.normalizeAccountEvents({ entry: [{ id: "w", time: 1, changes: [{ field: "account_update", value: {} }] }] })).toMatchObject([{ event: "UNKNOWN" }]);
+    expect(provider.normalizeAccountEvents(null)).toEqual([]);
+  });
+
   it("classifies rate limits and server failures for safe retry", () => {
     expect(classifyProviderError(new MetaCloudApiError(429, "rate limited"))).toBe("PROVIDER_LIMIT");
     expect(classifyProviderError(new MetaCloudApiError(503, "unavailable"))).toBe("TRANSIENT");

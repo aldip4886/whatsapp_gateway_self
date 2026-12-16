@@ -253,6 +253,28 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toEqual(senders);
   });
 
+  it("lists recent WhatsApp account events with an optional limit", async () => {
+    let requestedLimit: unknown;
+    const events = [{ id: "event-1", wabaProviderAccountId: "meta-waba-1", field: "account_update", event: "ACCOUNT_RESTRICTION", details: {}, occurredAt: "2026-12-16T09:00:00.000Z" }];
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/operations/account-events?limit=5"), {
+      ...dependencies(),
+      accountEvents: { listRecent: async (_context: AuthorizationContext, limit?: number) => { requestedLimit = limit; return events; } } as never,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ events });
+    expect(requestedLimit).toBe(5);
+  });
+
+  it("rejects a non-numeric account event limit", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/operations/account-events?limit=abc"), {
+      ...dependencies(),
+      accountEvents: { listRecent: async () => [] } as never,
+    });
+
+    expect(response.status).toBe(400);
+  });
+
   it("lists campaigns filtered by state", async () => {
     let query: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns?state=DRAFT"), {

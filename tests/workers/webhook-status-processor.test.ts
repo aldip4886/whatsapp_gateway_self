@@ -21,6 +21,7 @@ describe("webhook status processor", () => {
         callbackData: "campaign-1:recipient-1",
       }]),
       normalizeReplies: vi.fn().mockReturnValue([]),
+      normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
     const processor = createWebhookStatusProcessor(provider, database);
 
@@ -36,7 +37,7 @@ describe("webhook status processor", () => {
   it("logs and safely ignores events without recognized status updates", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const database = {} as DatabaseClient;
-    const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
+    const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]), normalizeAccountEvents: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
 
     await createWebhookStatusProcessor(provider, database)({
       id: "webhook-malformed", provider: "whatsapp", payload: { entry: [null] }, processedAt: null,
@@ -60,6 +61,7 @@ describe("webhook status processor", () => {
         providerReplyId: "wamid.reply",
         occurredAt: new Date("2026-11-30T10:00:00.000Z"),
       }]),
+      normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
 
     await createWebhookStatusProcessor(provider, database)({ id: "webhook-2", provider: "whatsapp", payload: {}, processedAt: null });
@@ -72,6 +74,65 @@ describe("webhook status processor", () => {
         providerReplyId: "wamid.reply",
       })],
       skipDuplicates: true,
+    });
+  });
+
+  describe("account events", () => {
+    const occurredAt = new Date("2026-12-16T09:00:00.000Z");
+    const accountEvent = (providerAccountId: string, event: string) => ({
+      providerAccountId,
+      field: "account_update",
+      event,
+      occurredAt,
+      details: { event },
+    });
+    const providerWith = (events: unknown[]) => ({
+      normalizeStatus: vi.fn().mockReturnValue([]),
+      normalizeReplies: vi.fn().mockReturnValue([]),
+      normalizeAccountEvents: vi.fn().mockReturnValue(events),
+    }) as unknown as MetaCloudApi;
+
+    it("stores each account event against its registered WABA, idempotently per webhook", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const createMany = vi.fn().mockResolvedValue({ count: 2 });
+      const findMany = vi.fn().mockResolvedValue([{ id: "waba-1", organizationId: "org-1", providerAccountId: "meta-waba-1" }]);
+      const database = {
+        whatsAppBusinessAccount: { findMany },
+        whatsAppAccountEvent: { createMany },
+      } as unknown as DatabaseClient;
+
+      await createWebhookStatusProcessor(providerWith([
+        accountEvent("meta-waba-1", "ACCOUNT_RESTRICTION"),
+        accountEvent("meta-waba-1", "ACCOUNT_VIOLATION"),
+      ]), database)({ id: "webhook-3", provider: "whatsapp", payload: {}, processedAt: null });
+
+      expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { providerAccountId: { in: ["meta-waba-1"] } } }));
+      expect(createMany).toHaveBeenCalledWith({
+        data: [
+          { organizationId: "org-1", wabaId: "waba-1", webhookEventId: "webhook-3", sequence: 0, field: "account_update", event: "ACCOUNT_RESTRICTION", details: { event: "ACCOUNT_RESTRICTION" }, occurredAt },
+          { organizationId: "org-1", wabaId: "waba-1", webhookEventId: "webhook-3", sequence: 1, field: "account_update", event: "ACCOUNT_VIOLATION", details: { event: "ACCOUNT_VIOLATION" }, occurredAt },
+        ],
+        skipDuplicates: true,
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"whatsapp_account_event"'));
+      warn.mockRestore();
+    });
+
+    it("logs account events for an unregistered WABA instead of failing the webhook", async () => {
+      const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const createMany = vi.fn();
+      const database = {
+        whatsAppBusinessAccount: { findMany: vi.fn().mockResolvedValue([]) },
+        whatsAppAccountEvent: { createMany },
+      } as unknown as DatabaseClient;
+
+      await createWebhookStatusProcessor(providerWith([accountEvent("meta-unknown", "DISABLED_UPDATE")]), database)({
+        id: "webhook-4", provider: "whatsapp", payload: {}, processedAt: null,
+      });
+
+      expect(createMany).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('"event":"webhook_account_event_unmatched"'));
+      info.mockRestore();
     });
   });
 });
