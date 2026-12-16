@@ -28,6 +28,7 @@
 - Template variable keys are component-scoped (`1`/`first_name`, `header.x`, `header.image|video|document`, `button.<index>`). `parameterFormat` lives on the catalog and is copied onto campaign messages; preflight rejects drift (ADR 0003 amendment).
 - Synchronized templates store Meta BODY text (`MessageTemplate.body`). `POST /api/v1/campaigns/preview` with `templateId` + `language` renders that stored body; the free-text `body` form still works.
 - Campaign drafts store their audience selection (`Campaign.audience`, migration 0018). `GET /api/v1/campaigns[?state=]`, `GET /api/v1/campaigns/:id`, `GET /api/v1/tags`, and `GET /api/v1/groups` back the editor pages.
+- Account-level webhooks (`account_update`, `account_review_update`, `phone_number_quality_update`) are stored per registered WABA in `WhatsAppAccountEvent` (migration 0020), idempotent per webhook event and position; a WABA the gateway does not know is logged as `webhook_account_event_unmatched`. `GET /api/v1/operations/account-events[?limit=]` (`operations:read`, default 20, max 100) lists them newest first, and the admin layout shows restrictions, violations, disables, rejected reviews and quality drops from the last 30 days as a banner.
 - Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
 ## Live Meta setup (2026-12-13)
@@ -56,10 +57,13 @@
 - Apply migration `0013_contact_segments` through the coordinated deployment process.
 - Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, `0016_template_body`, `0017_template_parameter_format`, and `0018_campaign_audience` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
 - Apply migration `0019_align_id_defaults` (drops ID defaults the schema no longer declares); `npm run db:drift` must exit 0 afterwards.
+- Apply migration `0020_whatsapp_account_events` through the coordinated deployment process; not yet applied to a live database (Docker was off), so run `npm run db:migrate` and `npm run db:drift` locally first.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
 
 - After business verification passes: repeat runbook step 9, then verify template sends for each component type (named body, header text, image header, URL button).
 - Investigated the "Missing lock" worker errors from the first live send (2026-12-13): the first attempt stalled ~39 s before its first database read, so BullMQ's stalled check re-ran the job and the late attempt then lost its lock. Not a code defect: `moveToDelayed` + `DelayedError` passed 20/20 runs on BullMQ 6.7.10 (also with the production limiter and concurrency), and a cold Prisma query takes ~30 ms; the machine was critically low on memory at the time. Recovery behaved as designed and the outcome claim prevented a duplicate send. Revisit only if stalls recur with memory to spare.
-- `account_update` webhooks are logged as `webhook_event_ignored`; consider surfacing account-level events (locks, bans) to admins.
+- Account events are only stored for webhooks received after deployment. Earlier `account_update` payloads already in `WebhookEvent` are marked processed; backfill them only if an admin needs that history.
+- Account events are matched to WABAs by Meta's `providerAccountId` across organizations; with more than one organization on the same WABA, each would see the other's events. Revisit if multi-organization deployment arrives.
+- Meta's webhook field subscriptions: confirm `account_update`, `account_review_update` and `phone_number_quality_update` are ticked in the app's WhatsApp webhook configuration.

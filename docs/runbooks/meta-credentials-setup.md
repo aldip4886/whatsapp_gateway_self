@@ -429,6 +429,19 @@ masih ditolak `131031` sampai verifikasi bisnis selesai. Setelah masalahnya bere
 di atas sampai baris `WABA` dan `BUSINESS` menjadi `AVAILABLE`, lalu ulangi
 langkah 9.
 
+**ngrok diblokir Windows Defender ("file contains a virus or potentially
+unwanted software").** Defender kadang menandai `ngrok.exe` sebagai PUA. Jangan
+mematikan Defender; pakai quick tunnel Cloudflare sebagai gantinya (tanpa akun):
+
+```powershell
+& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --no-autoupdate --url http://localhost:3000
+```
+
+Salin URL `https://<nama-acak>.trycloudflare.com` yang muncul, tunggu beberapa
+detik sampai `<url>/health/ready` bisa dibuka, lalu daftarkan
+`<url>/webhooks/whatsapp` sebagai Callback URL (langkah 6). URL ini berubah
+setiap kali cloudflared dinyalakan ulang, sama seperti ngrok gratis.
+
 **Business portfolio dibatasi ("Meta restricted this app's business portfolio").**
 Setup WhatsApp tidak bisa dilanjutkan sampai pembatasan dicabut. Buka
 https://business.facebook.com/business-support-home, pilih portfolio yang
