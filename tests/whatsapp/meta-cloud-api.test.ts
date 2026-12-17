@@ -179,4 +179,55 @@ describe("MetaCloudApi", () => {
     expect(classifyProviderError(new MetaCloudApiError(503, "unavailable"))).toBe("TRANSIENT");
     expect(classifyProviderError(new MetaCloudApiError(400, "invalid request"))).toBe("PERMANENT");
   });
+
+  describe("inbound messages and marketing preferences", () => {
+    const provider = new MetaCloudApi({ accessToken: "secret", apiVersion: "v23.0", transport: vi.fn() });
+    const metadata = { display_phone_number: "15550001111", phone_number_id: "phone-1" };
+    const webhook = (value: Record<string, unknown>) => ({ entry: [{ id: "waba-1", changes: [{ value: { messaging_product: "whatsapp", metadata, ...value } }] }] });
+    const occurredAt = new Date(1_765_600_000_000);
+
+    it("reads text and button messages with their sender", () => {
+      expect(provider.normalizeInboundMessages(webhook({ messages: [
+        { from: "6281200000001", id: "wamid.1", timestamp: "1765600000", type: "text", text: { body: "STOP" } },
+        { from: "6281200000001", id: "wamid.2", timestamp: "1765600000", type: "button", button: { text: "Berhenti", payload: "x" }, context: { id: "wamid.out" } },
+        { from: "6281200000001", id: "wamid.3", timestamp: "1765600000", type: "interactive", interactive: { button_reply: { id: "1", title: "Stop" } } },
+        { from: "6281200000001", id: "wamid.4", timestamp: "1765600000", type: "image", image: { id: "media" } },
+      ] }))).toEqual([
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", phoneE164: "+6281200000001", text: "STOP", occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.2", phoneE164: "+6281200000001", text: "Berhenti", repliedToProviderMessageId: "wamid.out", occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.3", phoneE164: "+6281200000001", text: "Stop", occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.4", phoneE164: "+6281200000001", occurredAt },
+      ]);
+    });
+
+    it("keeps a message whose sender is only a business-scoped user ID", () => {
+      expect(provider.normalizeInboundMessages(webhook({ messages: [{ from_user_id: "ID.123", id: "wamid.1", timestamp: "1765600000", type: "text", text: { body: "STOP" } }] })))
+        .toEqual([{ providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", text: "STOP", occurredAt }]);
+    });
+
+    it("does not lose a request because its timestamp is missing", () => {
+      expect(provider.normalizeInboundMessages(webhook({ messages: [{ from: "6281200000001", id: "wamid.1", type: "text", text: { body: "STOP" } }] }))).toMatchObject([{ text: "STOP", occurredAt: expect.any(Date) }]);
+      expect(provider.normalizeMarketingPreferences(webhook({ user_preferences: [{ wa_id: "6281200000001", category: "marketing_messages", value: "stop" }] }))).toMatchObject([{ value: "STOP" }]);
+    });
+
+    it("reads marketing stop and resume, with or without a phone number", () => {
+      const item = { category: "marketing_messages", detail: "x", timestamp: 1_765_600_000 };
+      expect(provider.normalizeMarketingPreferences(webhook({ user_preferences: [
+        { ...item, wa_id: "6281200000001", value: "stop" },
+        { ...item, user_id: "ID.123", value: "resume" },
+        { ...item, wa_id: "6281200000001", value: "other" },
+        { ...item, wa_id: "6281200000001", value: "stop", category: "something_else" },
+      ] }))).toEqual([
+        { providerPhoneNumberId: "phone-1", phoneE164: "+6281200000001", value: "STOP", occurredAt },
+        { providerPhoneNumberId: "phone-1", value: "RESUME", occurredAt },
+      ]);
+    });
+
+    it("ignores malformed payloads", () => {
+      for (const payload of [null, {}, { entry: [null] }, webhook({ messages: [null, { id: 1 }], user_preferences: "x" }), { entry: [{ changes: [{ value: { messages: [{ id: "a", timestamp: "1" }] } }] }] }]) {
+        expect(provider.normalizeInboundMessages(payload)).toEqual([]);
+        expect(provider.normalizeMarketingPreferences(payload)).toEqual([]);
+      }
+    });
+  });
 });

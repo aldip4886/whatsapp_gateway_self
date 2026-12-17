@@ -20,7 +20,7 @@ describe("webhook status processor", () => {
         occurredAt,
         callbackData: "campaign-1:recipient-1",
       }]),
-      normalizeReplies: vi.fn().mockReturnValue([]),
+      normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]),
       normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
     const processor = createWebhookStatusProcessor(provider, database);
@@ -37,7 +37,7 @@ describe("webhook status processor", () => {
   it("logs and safely ignores events without recognized status updates", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const database = {} as DatabaseClient;
-    const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]), normalizeAccountEvents: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
+    const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]), normalizeAccountEvents: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
 
     await createWebhookStatusProcessor(provider, database)({
       id: "webhook-malformed", provider: "whatsapp", payload: { entry: [null] }, processedAt: null,
@@ -56,7 +56,7 @@ describe("webhook status processor", () => {
     } as unknown as DatabaseClient;
     const provider = {
       normalizeStatus: vi.fn().mockReturnValue([]),
-      normalizeReplies: vi.fn().mockReturnValue([{
+      normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([{
         providerMessageId: "wamid.outbound",
         providerReplyId: "wamid.reply",
         occurredAt: new Date("2026-11-30T10:00:00.000Z"),
@@ -88,7 +88,7 @@ describe("webhook status processor", () => {
     });
     const providerWith = (events: unknown[]) => ({
       normalizeStatus: vi.fn().mockReturnValue([]),
-      normalizeReplies: vi.fn().mockReturnValue([]),
+      normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]),
       normalizeAccountEvents: vi.fn().mockReturnValue(events),
     }) as unknown as MetaCloudApi;
 
@@ -134,5 +134,28 @@ describe("webhook status processor", () => {
       expect(info).toHaveBeenCalledWith(expect.stringContaining('"event":"webhook_account_event_unmatched"'));
       info.mockRestore();
     });
+  });
+
+  it("opts a contact out before reconciling anything else in the webhook", async () => {
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    const tables = {
+      sender: { findUnique: vi.fn().mockResolvedValue({ id: "sender-1", organizationId: "org-1" }) },
+      contact: { upsert: vi.fn().mockResolvedValue({ id: "contact-1" }) },
+      consent: { createMany },
+      auditLog: { create: vi.fn() },
+      messageSendOutcome: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    const database = { ...tables, $transaction: async (run: (transaction: unknown) => unknown) => run(tables) } as unknown as DatabaseClient;
+    const occurredAt = new Date("2026-12-17T03:00:00.000Z");
+    const provider = {
+      normalizeInboundMessages: () => [{ providerPhoneNumberId: "phone-1", providerMessageId: "wamid.in", phoneE164: "+6281200000001", text: "STOP", occurredAt }],
+      normalizeMarketingPreferences: () => [],
+      normalizeStatus: () => [{ providerMessageId: "wamid.unknown", status: "SENT", occurredAt }],
+      normalizeReplies: () => [],
+      normalizeAccountEvents: () => [],
+    } as unknown as MetaCloudApi;
+
+    await expect(createWebhookStatusProcessor(provider, database)({ id: "webhook-5", provider: "whatsapp", payload: {}, processedAt: null })).rejects.toThrow("No send outcome found yet");
+    expect(createMany).toHaveBeenCalledOnce();
   });
 });
