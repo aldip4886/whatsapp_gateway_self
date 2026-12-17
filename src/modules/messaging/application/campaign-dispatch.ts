@@ -4,6 +4,7 @@ import type {
   DispatchJob,
   DispatchResult,
 } from "../domain/types.js";
+import { messageForRecipient } from "../domain/recipient-message.js";
 
 export interface CampaignEligibility {
   isSuppressed(input: { organizationId: string; senderId: string; recipientId: string }): Promise<boolean>;
@@ -94,7 +95,7 @@ export class CampaignDispatch {
         recipientSnapshotId: recipient.recipientSnapshotId,
         recipientId: recipient.recipientId,
         phoneE164: recipient.phoneE164,
-        message: command.message,
+        message: messageForRecipient(command.message, recipient.variables),
         idempotencyKey,
       });
       queued += 1;

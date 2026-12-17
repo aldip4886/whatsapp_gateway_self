@@ -1,7 +1,8 @@
-import type { CampaignDraftRepository } from "../../modules/campaigns/application/campaign-authoring.js";
+import type { CampaignAudienceInput, CampaignDraftRepository } from "../../modules/campaigns/application/campaign-authoring.js";
 import type { DatabaseClient } from "./prisma-client.js";
 import type { Prisma } from "@prisma/client";
 import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
+import { personalize, type CampaignMessage } from "../../modules/campaigns/domain/personalization.js";
 import type { CampaignAudience } from "../../modules/campaigns/domain/types.js";
 
 export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
@@ -20,7 +21,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
           audience: audienceOf(input) as Prisma.InputJsonObject,
           approvalThreshold: input.approvalThreshold,
           recipients: {
-            create: contacts.map((contact) => ({ recipientId: contact.id, phoneE164: contact.phoneE164 })),
+            create: recipientsFor(input.message, contacts),
           },
         },
         select: { id: true, organizationId: true, name: true, senderId: true, state: true, approvalThreshold: true },
@@ -28,6 +29,10 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       if (campaign.state !== "DRAFT") throw new Error("New campaign must start in DRAFT state.");
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
+  }
+
+  listAudience(input: CampaignAudienceInput & { organizationId: string }) {
+    return this.database.$transaction((transaction) => contactsForAudience(transaction, input));
   }
 
   async updateDraft(campaignId: string, input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
@@ -45,7 +50,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
           audience: audienceOf(input) as Prisma.InputJsonObject,
           approvalThreshold: input.approvalThreshold,
           approved: false,
-          recipients: { deleteMany: {}, create: contacts.map((contact) => ({ recipientId: contact.id, phoneE164: contact.phoneE164 })) },
+          recipients: { deleteMany: {}, create: recipientsFor(input.message, contacts) },
         },
         select: { id: true, organizationId: true, name: true, senderId: true, state: true, approvalThreshold: true },
       });
@@ -53,6 +58,20 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       return { ...campaign, state: "DRAFT" as const, recipientCount: contacts.length };
     });
   }
+}
+
+/** Freezes each contact's template values so later contact edits and retries cannot change them. */
+function recipientsFor(message: CampaignMessage, contacts: ReadonlyArray<{ id: string; phoneE164: string; name: string | null }>) {
+  const personalized = contacts.map((contact) => ({ contact, ...personalize(message, contact) }));
+  const incomplete = personalized.filter(({ missing }) => missing.length > 0);
+  if (incomplete.length > 0) {
+    throw new Error(`${incomplete.length} of ${contacts.length} contacts have no name; add a fallback for template variable ${incomplete[0]!.missing.join(", ")}.`);
+  }
+  return personalized.map(({ contact, variables }) => ({
+    recipientId: contact.id,
+    phoneE164: contact.phoneE164,
+    ...(Object.keys(variables).length > 0 ? { variables } : {}),
+  }));
 }
 
 /** Mirrors the precedence contactsForAudience uses to pick the audience source. */
@@ -65,7 +84,7 @@ function audienceOf(input: Parameters<CampaignDraftRepository["createDraft"]>[0]
 
 async function contactsForAudience(
   transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
-  input: Parameters<CampaignDraftRepository["createDraft"]>[0],
+  input: CampaignAudienceInput & { organizationId: string },
 ) {
   const contacts = input.tagIds && input.tagIds.length > 0
     ? await contactsForTags(transaction, input.organizationId, input.tagIds)
@@ -99,7 +118,7 @@ async function contactsForSegments(
   });
   return transaction.contact.findMany({
     where: { organizationId, deletedAt: null, OR: rules },
-    select: { id: true, phoneE164: true },
+    select: { id: true, phoneE164: true, name: true },
   });
 }
 
@@ -115,7 +134,7 @@ function contactFieldCondition(rule: SegmentFieldRule): Prisma.ContactWhereInput
 async function contactsForGroups(transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0], organizationId: string, groupIds: readonly string[]) {
   const groups = await transaction.contactGroup.findMany({ where: { organizationId, id: { in: [...groupIds] } }, select: { id: true } });
   if (groups.length !== groupIds.length) throw new Error("One or more groups were not found in the authorized organization.");
-  return transaction.contact.findMany({ where: { organizationId, deletedAt: null, groups: { some: { groupId: { in: [...groupIds] } } } }, select: { id: true, phoneE164: true } });
+  return transaction.contact.findMany({ where: { organizationId, deletedAt: null, groups: { some: { groupId: { in: [...groupIds] } } } }, select: { id: true, phoneE164: true, name: true } });
 }
 
 async function contactsForIds(
@@ -125,7 +144,7 @@ async function contactsForIds(
 ) {
   const contacts = await transaction.contact.findMany({
     where: { organizationId, deletedAt: null, id: { in: [...contactIds] } },
-    select: { id: true, phoneE164: true },
+    select: { id: true, phoneE164: true, name: true },
   });
   if (contacts.length !== contactIds.length) throw new Error("One or more contacts were not found in the authorized organization.");
   return contacts;
@@ -143,6 +162,6 @@ async function contactsForTags(
   if (tags.length !== tagIds.length) throw new Error("One or more tags were not found in the authorized organization.");
   return transaction.contact.findMany({
     where: { organizationId, deletedAt: null, tags: { some: { tagId: { in: [...tagIds] } } } },
-    select: { id: true, phoneE164: true },
+    select: { id: true, phoneE164: true, name: true },
   });
 }

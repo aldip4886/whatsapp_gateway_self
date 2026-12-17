@@ -14,6 +14,8 @@ export class PrismaRecipientSnapshotRepository implements RecipientSnapshotRepos
       recipientSnapshotId: recipient.id,
       recipientId: recipient.recipientId,
       phoneE164: recipient.phoneE164,
+      // Written only by the draft repository.
+      ...(recipient.variables ? { variables: recipient.variables as Record<string, string> } : {}),
     }));
   }
 }

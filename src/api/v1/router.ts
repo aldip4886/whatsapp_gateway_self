@@ -19,7 +19,8 @@ import type { CampaignQueryService } from "../../modules/campaigns/application/c
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
-import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
+import type { CampaignAudienceInput } from "../../modules/campaigns/application/campaign-authoring.js";
+import type { CampaignMessage, TemplateVariable } from "../../modules/campaigns/domain/personalization.js";
 import { renderTemplatePreview } from "../../modules/templates/application/template-preview.js";
 
 export interface RequestAuthenticator {
@@ -217,6 +218,16 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(renderTemplatePreview(body.body, body.variables));
     }
 
+    if (request.method === "POST" && url.pathname === "/api/v1/campaigns/preview/recipients") {
+      const body = await parseJson(request);
+      const audience = campaignAudience(body);
+      const message = campaignMessage(body.message);
+      if (!audience || message?.kind !== "template") {
+        return json({ error: "a template message and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
+      }
+      return json(await dependencies.campaigns.previewRecipients(context, { ...audience, message }));
+    }
+
     const dispatchMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/dispatch$/);
     if (request.method === "POST" && dispatchMatch) {
       const result = await dependencies.campaigns.dispatchCampaign(context, dispatchMatch[1]!);
@@ -253,30 +264,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
 
     if (request.method === "POST" && url.pathname === "/api/v1/campaigns") {
       const body = await parseJson(request);
-      const hasContactIds = Array.isArray(body.contactIds);
-      const hasTagIds = Array.isArray(body.tagIds);
-      const hasGroupIds = Array.isArray(body.groupIds);
-      const hasSegmentIds = Array.isArray(body.segmentIds);
-      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds) + Number(hasSegmentIds);
-      if (typeof body.name !== "string" || typeof body.senderId !== "string" || audienceSources !== 1) {
-        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds are required" }, 400);
+      const audience = campaignAudience(body);
+      if (typeof body.name !== "string" || typeof body.senderId !== "string" || !audience) {
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
       }
-      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : hasGroupIds ? body.groupIds : body.segmentIds) as unknown[];
-      if (!audienceIds.every((id: unknown) => typeof id === "string")) return json({ error: "Audience IDs must be strings" }, 400);
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
-      const draft = await dependencies.campaigns.createDraft(context, {
-        name: body.name,
-        senderId: body.senderId,
-        ...(hasContactIds
-          ? { contactIds: audienceIds as string[] }
-          : hasTagIds
-            ? { tagIds: audienceIds as string[] }
-            : hasGroupIds
-              ? { groupIds: audienceIds as string[] }
-              : { segmentIds: audienceIds as string[] }),
-        message,
-      });
+      const draft = await dependencies.campaigns.createDraft(context, { name: body.name, senderId: body.senderId, ...audience, message });
       return json(draft, 201);
     }
 
@@ -295,30 +289,13 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "PATCH" && draftMatch) {
       const body = await parseJson(request);
-      const hasContactIds = Array.isArray(body.contactIds);
-      const hasTagIds = Array.isArray(body.tagIds);
-      const hasGroupIds = Array.isArray(body.groupIds);
-      const hasSegmentIds = Array.isArray(body.segmentIds);
-      const audienceSources = Number(hasContactIds) + Number(hasTagIds) + Number(hasGroupIds) + Number(hasSegmentIds);
-      if (typeof body.name !== "string" || typeof body.senderId !== "string" || audienceSources !== 1) {
-        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds are required" }, 400);
+      const audience = campaignAudience(body);
+      if (typeof body.name !== "string" || typeof body.senderId !== "string" || !audience) {
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
       }
-      const audienceIds = (hasContactIds ? body.contactIds : hasTagIds ? body.tagIds : hasGroupIds ? body.groupIds : body.segmentIds) as unknown[];
-      if (!audienceIds.every((id: unknown) => typeof id === "string")) return json({ error: "Audience IDs must be strings" }, 400);
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
-      const draft = await dependencies.campaigns.updateDraft(context, draftMatch[1]!, {
-        name: body.name,
-        senderId: body.senderId,
-        ...(hasContactIds
-          ? { contactIds: audienceIds as string[] }
-          : hasTagIds
-            ? { tagIds: audienceIds as string[] }
-            : hasGroupIds
-              ? { groupIds: audienceIds as string[] }
-              : { segmentIds: audienceIds as string[] }),
-        message,
-      });
+      const draft = await dependencies.campaigns.updateDraft(context, draftMatch[1]!, { name: body.name, senderId: body.senderId, ...audience, message });
       return json(draft, 200);
     }
 
@@ -389,7 +366,23 @@ function isSegmentFieldRuleShape(value: unknown): value is SegmentFieldRule {
   return typeof rule.field === "string" && typeof rule.operator === "string" && typeof rule.value === "string";
 }
 
-function campaignMessage(value: unknown): OutboundMessage | undefined {
+const AUDIENCE_KEYS = ["contactIds", "tagIds", "groupIds", "segmentIds"] as const;
+
+/** The single audience selection in a request body, or undefined when it is missing, ambiguous, or malformed. */
+function campaignAudience(body: Record<string, unknown>): CampaignAudienceInput | undefined {
+  const keys = AUDIENCE_KEYS.filter((key) => Array.isArray(body[key]));
+  const ids = keys.length === 1 ? body[keys[0]!] as unknown[] : undefined;
+  return ids?.every((id) => typeof id === "string") ? { [keys[0]!]: ids } : undefined;
+}
+
+function isTemplateVariable(value: unknown): value is TemplateVariable {
+  if (typeof value === "string") return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { field, fallback } = value as Record<string, unknown>;
+  return field === "name" && (fallback === undefined || typeof fallback === "string");
+}
+
+function campaignMessage(value: unknown): CampaignMessage | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const message = value as Record<string, unknown>;
   if (message.kind === "text" && typeof message.body === "string") {
@@ -402,13 +395,13 @@ function campaignMessage(value: unknown): OutboundMessage | undefined {
     && message.variables !== null
     && typeof message.variables === "object"
     && !Array.isArray(message.variables)
-    && Object.values(message.variables).every((item) => typeof item === "string")
+    && Object.values(message.variables).every(isTemplateVariable)
   ) {
     return {
       kind: "template",
       templateId: message.templateId,
       language: message.language,
-      variables: message.variables as Record<string, string>,
+      variables: message.variables as Record<string, TemplateVariable>,
     };
   }
   if (

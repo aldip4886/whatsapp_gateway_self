@@ -238,6 +238,8 @@ model CampaignRecipient {
   campaignId         String   @db.Uuid
   recipientId        String   @db.Uuid
   phoneE164          String
+  /// Template values resolved from the contact when the recipient was snapshotted.
+  variables          Json?
   createdAt          DateTime @default(now())
   campaign           Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 

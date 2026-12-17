@@ -23,6 +23,8 @@ export type DispatchRecipient = {
   recipientSnapshotId: string;
   recipientId: string;
   phoneE164: string;
+  /** This recipient's own template values, added to the shared message. */
+  variables?: Readonly<Record<string, string>>;
 };
 
 export type DispatchCommand = {

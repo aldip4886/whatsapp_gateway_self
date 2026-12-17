@@ -1,4 +1,4 @@
-import type { OutboundMessage } from "../../modules/messaging/domain/types.js";
+import type { CampaignMessage } from "../../modules/campaigns/domain/personalization.js";
 import type {
   CampaignAudience,
   CampaignAudienceSource,
@@ -62,7 +62,7 @@ function toDetail(row: CampaignRow): CampaignDetail {
     senderId: row.senderId,
     approvalThreshold: row.approvalThreshold,
     // Written only by campaign authoring after validation.
-    message: row.message as OutboundMessage,
+    message: row.message as CampaignMessage,
     audience: audienceFromJson(row.audience),
   };
 }

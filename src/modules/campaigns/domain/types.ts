@@ -1,4 +1,5 @@
-import type { DispatchCommand, OutboundMessage } from "../../messaging/domain/types.js";
+import type { DispatchCommand } from "../../messaging/domain/types.js";
+import type { CampaignMessage } from "./personalization.js";
 
 export type CampaignState = "DRAFT" | "SCHEDULED" | "QUEUED" | "RUNNING" | "PAUSED" | "CANCELLED" | "COMPLETED" | "FAILED";
 
@@ -9,7 +10,7 @@ export type CampaignForDispatch = {
   state: CampaignState;
   approved: boolean;
   approvalThreshold: number;
-  message: OutboundMessage;
+  message: CampaignMessage;
 };
 
 export const CAMPAIGN_STATES: readonly CampaignState[] = ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING", "PAUSED", "CANCELLED", "COMPLETED", "FAILED"];
@@ -33,7 +34,7 @@ export type CampaignDetail = {
   failureReason?: string;
   senderId: string;
   approvalThreshold: number;
-  message: OutboundMessage;
+  message: CampaignMessage;
   /** Null for campaigns created before the selection was stored. */
   audience: CampaignAudience | null;
 };
@@ -47,6 +48,7 @@ export type CampaignRecipientSnapshot = {
   recipientSnapshotId: string;
   recipientId: string;
   phoneE164: string;
+  variables?: Readonly<Record<string, string>>;
 };
 
 export interface CampaignRepository {

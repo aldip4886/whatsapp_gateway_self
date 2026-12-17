@@ -6,6 +6,7 @@ import type {
   RecipientSnapshotRepository,
   ValidatedCampaign,
 } from "../domain/types.js";
+import { contactFieldKeys, fixedMessage, type CampaignMessage } from "../domain/personalization.js";
 import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
 export type CampaignPreflightDependencies = {
@@ -66,12 +67,13 @@ export class CampaignPreflight {
       if (!this.dependencies.templates) {
         throw new CampaignPreflightError("CAMPAIGN_TEMPLATE_INVALID", "Template catalog is unavailable.");
       }
+      const variables = this.completeVariables(campaign.message, recipients);
       try {
         const template = await this.dependencies.templates.validateForDispatch({
           organizationId: campaign.organizationId,
           templateId: campaign.message.templateId,
           language: campaign.message.language,
-          variables: campaign.message.variables,
+          variables,
         });
         if (template.language !== campaign.message.language) {
           throw new Error("Campaign template language does not match the approved template.");
@@ -100,9 +102,29 @@ export class CampaignPreflight {
       senderId: campaign.senderId,
       approvalThreshold: campaign.approvalThreshold,
       approved: campaign.approved,
-      message: campaign.message,
+      message: fixedMessage(campaign.message),
       recipients,
     };
+  }
+
+  /**
+   * Every recipient has the same variable keys, so one complete set is enough
+   * for the catalog check once each stored value is known to be present.
+   */
+  private completeVariables(
+    message: Extract<CampaignMessage, { kind: "template" }>,
+    recipients: readonly CampaignRecipientSnapshot[],
+  ): Record<string, string> {
+    const keys = contactFieldKeys(message);
+    const incomplete = recipients.filter((recipient) => keys.some((key) => !recipient.variables?.[key]?.trim()));
+    if (incomplete.length > 0) {
+      throw new CampaignPreflightError(
+        "CAMPAIGN_TEMPLATE_INVALID",
+        `${incomplete.length} of ${recipients.length} recipients have no value for a personalized variable; save the draft again.`,
+      );
+    }
+    const fixed = fixedMessage(message);
+    return { ...(fixed.kind === "template" ? fixed.variables : {}), ...recipients[0]?.variables };
   }
 
   /** Dispatch skips and counts ineligible recipients, so one opt-out must not block the others. */

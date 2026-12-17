@@ -8,6 +8,7 @@ import { listTemplates, type CatalogTemplate } from "../../lib/template-catalog-
 import { listSenders, senderLabel, type SenderOption } from "../../lib/sender-api.js";
 import { AudiencePicker } from "./audience-picker.js";
 import { MessageFields } from "./message-fields.js";
+import { RecipientPreview } from "./recipient-preview.js";
 
 type Options = { tags: readonly NamedItem[]; groups: readonly NamedItem[]; segments: readonly NamedItem[] };
 
@@ -122,6 +123,7 @@ export default function CampaignsPage() {
           {senders.length === 0 && !loading && <p role="alert">Belum ada sender aktif. Tambahkan nomor WhatsApp terlebih dahulu.</p>}
           <MessageFields form={form} templates={templates} onChange={setForm} />
           <AudiencePicker form={form} options={options} onChange={setForm} />
+          {form.messageKind === "template" && form.templateId && <RecipientPreview form={form} />}
           <button disabled={saving}>{saving ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Buat draft"}</button>
         </form>
         {error && <p role="alert">{error}</p>}

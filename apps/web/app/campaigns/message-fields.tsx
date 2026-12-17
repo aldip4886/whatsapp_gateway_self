@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { previewTemplate, type TemplatePreview } from "../../lib/campaign-api.js";
-import { describeVariableKey, orderedVariableKeys, withTemplate, type CampaignForm, type MediaType, type MessageKind } from "../../lib/campaign-form.js";
+import { orderedVariableKeys, withTemplate, type CampaignForm, type MediaType, type MessageKind, type TemplateVariable } from "../../lib/campaign-form.js";
 import type { CatalogTemplate } from "../../lib/template-catalog-api.js";
+import { TemplateVariableField } from "./template-variable-field.js";
 
 type Props = {
   form: CampaignForm;
@@ -14,29 +13,16 @@ type Props = {
 const templateKey = (template: { providerTemplateId: string; language: string }) => `${template.providerTemplateId}|${template.language}`;
 
 export function MessageFields({ form, templates, onChange }: Props) {
-  const [preview, setPreview] = useState<TemplatePreview | null>(null);
-  const [previewError, setPreviewError] = useState("");
   const approved = templates.filter((template) => template.status === "APPROVED");
   const selectedKey = form.templateId ? templateKey({ providerTemplateId: form.templateId, language: form.templateLanguage }) : "";
 
   function selectTemplate(key: string) {
-    setPreview(null);
     const template = approved.find((item) => templateKey(item) === key);
     onChange(template ? withTemplate(form, template) : { ...form, templateId: "", templateLanguage: "", variables: {} });
   }
 
-  function setVariable(key: string, value: string) {
-    setPreview(null);
+  function setVariable(key: string, value: TemplateVariable) {
     onChange({ ...form, variables: { ...form.variables, [key]: value } });
-  }
-
-  async function runPreview() {
-    setPreviewError("");
-    try {
-      setPreview(await previewTemplate({ templateId: form.templateId, language: form.templateLanguage, variables: form.variables }));
-    } catch (cause) {
-      setPreviewError(cause instanceof Error ? cause.message : "Preview gagal dibuat.");
-    }
   }
 
   return (
@@ -70,19 +56,8 @@ export function MessageFields({ form, templates, onChange }: Props) {
             <p role="alert">Template {form.templateId} ({form.templateLanguage}) tidak lagi disetujui. Pilih template lain.</p>
           )}
           {orderedVariableKeys(form, templates).map((key) => (
-            <label key={key}>
-              {describeVariableKey(key)}
-              <input value={form.variables[key] ?? ""} onChange={(event) => setVariable(key, event.target.value)} />
-            </label>
+            <TemplateVariableField key={key} variableKey={key} value={form.variables[key] ?? ""} onChange={(value) => setVariable(key, value)} />
           ))}
-          {form.templateId && <button type="button" onClick={() => void runPreview()}>Preview body</button>}
-          {previewError && <p role="alert">{previewError}</p>}
-          {preview && (
-            <output style={{ whiteSpace: "pre-wrap", padding: 8, border: "1px solid #ccc" }}>
-              {preview.rendered}
-              {preview.missingVariables.length > 0 && <><br />Belum diisi: {preview.missingVariables.join(", ")}</>}
-            </output>
-          )}
         </>
       )}
 

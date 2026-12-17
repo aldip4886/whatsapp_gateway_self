@@ -5,7 +5,7 @@ import { CampaignPreflight, type CampaignPreflightDependencies } from "./campaig
 import { CampaignControls, type CampaignStateStore } from "./campaign-controls.js";
 import type { AuditWriter } from "../../../platform/audit.js";
 import type { CampaignState, ValidatedCampaign } from "../domain/types.js";
-import { CampaignAuthoringService, type CampaignDraftInput, type CampaignDraftRepository } from "./campaign-authoring.js";
+import { CampaignAuthoringService, type CampaignDraftInput, type CampaignDraftRepository, type RecipientPreview, type RecipientPreviewInput } from "./campaign-authoring.js";
 import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
 export type CampaignServiceDependencies = {
@@ -82,6 +82,11 @@ export class CampaignService {
   async createDraft(context: AuthorizationContext, input: CampaignDraftInput) {
     if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
     return this.authoring.createDraft(context, input);
+  }
+
+  async previewRecipients(context: AuthorizationContext, input: RecipientPreviewInput): Promise<RecipientPreview> {
+    if (!this.authoring) throw new Error("Campaign authoring is unavailable.");
+    return this.authoring.previewRecipients(context, input);
   }
 
   async updateDraft(context: AuthorizationContext, campaignId: string, input: CampaignDraftInput) {

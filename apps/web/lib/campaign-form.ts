@@ -4,16 +4,24 @@ export type AudienceSource = "contacts" | "tags" | "groups" | "segments";
 export type MessageKind = "text" | "template" | "media";
 export type MediaType = "image" | "document" | "video";
 
+/** Filled from each recipient's contact data when the draft is saved. */
+export type ContactNameVariable = { field: "name"; fallback?: string };
+export type TemplateVariable = string | ContactNameVariable;
+
 export type CampaignMessagePayload =
   | { kind: "text"; body: string }
-  | { kind: "template"; templateId: string; language: string; variables: Record<string, string> }
+  | { kind: "template"; templateId: string; language: string; variables: Record<string, TemplateVariable> }
   | { kind: "media"; mediaType: MediaType; url: string; caption?: string; fileName?: string };
+
+export type AudiencePayload = { contactIds: string[] } | { tagIds: string[] } | { groupIds: string[] } | { segmentIds: string[] };
 
 export type CampaignDraftPayload = {
   name: string;
   senderId: string;
   message: CampaignMessagePayload;
-} & ({ contactIds: string[] } | { tagIds: string[] } | { groupIds: string[] } | { segmentIds: string[] });
+} & AudiencePayload;
+
+export type RecipientPreviewPayload = { message: CampaignMessagePayload } & AudiencePayload;
 
 /** A campaign as GET /api/v1/campaigns/:id returns it (dates as ISO strings). */
 export type CampaignDetailView = {
@@ -37,7 +45,7 @@ export type CampaignForm = {
   text: string;
   templateId: string;
   templateLanguage: string;
-  variables: Record<string, string>;
+  variables: Record<string, TemplateVariable>;
   mediaType: MediaType;
   mediaUrl: string;
   caption: string;
@@ -109,6 +117,17 @@ export function describeVariableKey(key: string): string {
   return `Body {{${key}}}`;
 }
 
+/** Meta accepts free text in the body and text headers; media headers and URL buttons need fixed values. */
+export function acceptsContactName(key: string): boolean {
+  return !/^button\.\d+$/.test(key) && !["header.image", "header.video", "header.document"].includes(key);
+}
+
+function variablePayload(value: TemplateVariable): TemplateVariable {
+  if (typeof value === "string") return value;
+  const fallback = value.fallback?.trim();
+  return { field: value.field, ...(fallback ? { fallback } : {}) };
+}
+
 function isHttpsUrl(value: string): boolean {
   try {
     return new URL(value).protocol === "https:";
@@ -123,8 +142,8 @@ function messageFromForm(form: CampaignForm): FormResult<CampaignMessagePayload>
   }
   if (form.messageKind === "template") {
     if (!form.templateId || !form.templateLanguage) return { ok: false, error: "Pilih template." };
-    if (Object.values(form.variables).some((value) => !value.trim())) return { ok: false, error: "Isi semua variabel template." };
-    return { ok: true, payload: { kind: "template", templateId: form.templateId, language: form.templateLanguage, variables: { ...form.variables } } };
+    if (Object.values(form.variables).some((value) => typeof value === "string" && !value.trim())) return { ok: false, error: "Isi semua variabel template." };
+    return { ok: true, payload: { kind: "template", templateId: form.templateId, language: form.templateLanguage, variables: Object.fromEntries(Object.entries(form.variables).map(([key, value]) => [key, variablePayload(value)])) } };
   }
   if (!isHttpsUrl(form.mediaUrl.trim())) return { ok: false, error: "URL media harus HTTPS." };
   return {
@@ -139,11 +158,27 @@ function messageFromForm(form: CampaignForm): FormResult<CampaignMessagePayload>
   };
 }
 
-function audienceFromForm(form: CampaignForm): FormResult<string[]> {
+function audienceFromForm(form: CampaignForm): FormResult<AudiencePayload> {
   const ids = form.audienceSource === "contacts"
     ? form.contactIdsText.split(/[\s,]+/).filter(Boolean)
     : form.audienceIds;
-  return ids.length > 0 ? { ok: true, payload: [...new Set(ids)] } : { ok: false, error: "Pilih minimal satu audiens." };
+  if (ids.length === 0) return { ok: false, error: "Pilih minimal satu audiens." };
+  const unique = [...new Set(ids)];
+  switch (form.audienceSource) {
+    case "contacts": return { ok: true, payload: { contactIds: unique } };
+    case "tags": return { ok: true, payload: { tagIds: unique } };
+    case "groups": return { ok: true, payload: { groupIds: unique } };
+    case "segments": return { ok: true, payload: { segmentIds: unique } };
+  }
+}
+
+/** The message and audience of an unsaved form, for previewing real recipients. */
+export function recipientPreviewFromForm(form: CampaignForm): FormResult<RecipientPreviewPayload> {
+  const message = messageFromForm(form);
+  if (message.ok === false) return message;
+  const audience = audienceFromForm(form);
+  if (audience.ok === false) return audience;
+  return { ok: true, payload: { message: message.payload, ...audience.payload } };
 }
 
 export function campaignPayloadFromForm(form: CampaignForm): FormResult<CampaignDraftPayload> {
@@ -155,14 +190,7 @@ export function campaignPayloadFromForm(form: CampaignForm): FormResult<Campaign
   if (message.ok === false) return { ok: false, error: message.error };
   const audience = audienceFromForm(form);
   if (audience.ok === false) return { ok: false, error: audience.error };
-  const base = { name, senderId, message: message.payload };
-  const ids = audience.payload;
-  switch (form.audienceSource) {
-    case "contacts": return { ok: true, payload: { ...base, contactIds: ids } };
-    case "tags": return { ok: true, payload: { ...base, tagIds: ids } };
-    case "groups": return { ok: true, payload: { ...base, groupIds: ids } };
-    case "segments": return { ok: true, payload: { ...base, segmentIds: ids } };
-  }
+  return { ok: true, payload: { name, senderId, message: message.payload, ...audience.payload } };
 }
 
 export function campaignFormFromDetail(detail: CampaignDetailView): CampaignForm {
