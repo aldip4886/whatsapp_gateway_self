@@ -11,6 +11,7 @@ PRD and architecture documentation use semantic versioning:
 | Version | Date | Status | Summary |
 |---|---|---|---|
 | 1.0.0 | 2026-11-27 | Baseline | Initial PRD for campaign messaging, automation, chatbot/AI, help desk, infrastructure, tech stack and roadmap |
+| 1.2.0 | 2026-12-17 | Baseline | Optional ad attribution and conversion reporting to Meta (phase 3) |
 
 ## Change process
 

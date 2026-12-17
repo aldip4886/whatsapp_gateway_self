@@ -1,9 +1,9 @@
 # WhatsApp Gateway — Product Requirements Document
 
 **Document:** PRD  
-**Version:** 1.1.0
+**Version:** 1.2.0
 **Status:** Baseline / Confirmed design direction
-**Date:** 2026-11-28
+**Date:** 2026-12-17
 **Repository:** [whatsapp_gateway_self](https://github.com/aldip4886/whatsapp_gateway_self)
 
 ## 1. Executive Summary
@@ -193,6 +193,8 @@ Campaign: recipient count, sent, delivered, read, failed, replies, delivery/read
 Help desk: inbound volume, open/resolved/overdue, first response, resolution time, category volume, agent workload and service quality.
 
 Automation: workflow runs, successes, failures, triggers/actions, handoff/fallback rates.
+
+Ad attribution (phase 3, optional): the click-to-WhatsApp ad that started a conversation, conversions recorded on it, and results per ad. Conversions may be reported to Meta's Conversions API. Reporting is off until an administrator enables it, sends no name or phone number, and requires a published privacy notice and completed privacy review first.
 
 Exports: CSV/XLSX initially; PDF report later.
 
@@ -494,6 +496,7 @@ MVP release gate: every shipped capability must meet reliability, consent, audit
 - AI summaries and agent copilot
 - Sentiment signals (optional)
 - External API actions
+- Ad attribution and conversion reporting (optional)
 - Advanced analytics and reports
 
 ## 16. Delivery Roadmap (Indicative 12 weeks)
@@ -640,6 +643,7 @@ MVP may begin as a simpler workspace; folders should reflect module boundaries w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.2.0 | 2026-12-17 | Added optional ad attribution and conversion reporting to Meta (phase 3), off by default. |
 | 1.1.0 | 2026-11-28 | Confirmed MVP boundaries, modular-monolith direction, consent/idempotency rules, webhook reliability, sender scope, approval threshold, and release gates. |
 | 1.0.0 | 2026-11-27 | Initial product baseline covering campaign messaging, automation, chatbot/AI, help desk, architecture, stack, infrastructure, API outline, security, roadmap and acceptance criteria. |
 
