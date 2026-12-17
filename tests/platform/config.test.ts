@@ -36,6 +36,21 @@ describe("loadConfig", () => {
     }
   });
 
+  it("enables Google sign-in only with complete settings and a safe redirect URL", () => {
+    const google = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret", GOOGLE_REDIRECT_URL: "https://gateway.example/api/v1/auth/google/callback" };
+    expect(loadConfig({ ...validEnv, ...google }).googleSignIn).toEqual({ clientId: "id", clientSecret: "secret", redirectUrl: google.GOOGLE_REDIRECT_URL });
+    expect(loadConfig({ ...validEnv, ...google, GOOGLE_REDIRECT_URL: "http://localhost:3001/api/v1/auth/google/callback" }).googleSignIn).toBeDefined();
+    expect(loadConfig({ ...validEnv, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "", GOOGLE_REDIRECT_URL: "" })).not.toHaveProperty("googleSignIn");
+    for (const invalid of [
+      { GOOGLE_CLIENT_SECRET: "" },
+      { GOOGLE_REDIRECT_URL: "http://gateway.example/api/v1/auth/google/callback" },
+      { GOOGLE_REDIRECT_URL: "https://gateway.example/elsewhere" },
+      { GOOGLE_REDIRECT_URL: "not a url" },
+    ]) {
+      expect(() => loadConfig({ ...validEnv, ...google, ...invalid })).toThrowError(ConfigError);
+    }
+  });
+
   it("defaults NODE_ENV to development", () => {
     const { NODE_ENV: _, ...withoutNodeEnv } = validEnv;
 
