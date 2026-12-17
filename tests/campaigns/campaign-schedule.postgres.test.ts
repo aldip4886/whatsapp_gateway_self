@@ -20,7 +20,8 @@ describe.skipIf(!url)("campaign schedule claims on PostgreSQL", () => {
   });
   afterAll(async () => { await Promise.all([first.$disconnect(), second.$disconnect()]); });
   beforeEach(async () => {
-    await first.campaign.deleteMany();
+    // Other PostgreSQL tests run at the same time and only use completed campaigns.
+    await first.campaign.deleteMany({ where: { state: { not: "COMPLETED" } } });
     organizationId = randomUUID();
   });
 

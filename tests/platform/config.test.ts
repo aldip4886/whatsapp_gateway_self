@@ -15,6 +15,7 @@ describe("loadConfig", () => {
     expect(loadConfig(validEnv)).toEqual({
       nodeEnv: "test",
       campaignApprovalThreshold: 1_000,
+      messageRetentionDays: 365,
       databaseUrl: validEnv.DATABASE_URL,
       redisUrl: validEnv.REDIS_URL,
       whatsappApiVersion: validEnv.WHATSAPP_API_VERSION,
@@ -25,6 +26,14 @@ describe("loadConfig", () => {
 
   it("loads the optional WhatsApp Business Account ID for template synchronization", () => {
     expect(loadConfig({ ...validEnv, WHATSAPP_BUSINESS_ACCOUNT_ID: " 1234567890 " }).whatsappBusinessAccountId).toBe("1234567890");
+  });
+
+  it("reads the message retention period and refuses one that redelivered webhooks could outlive", () => {
+    expect(loadConfig({ ...validEnv, MESSAGE_RETENTION_DAYS: "90" }).messageRetentionDays).toBe(90);
+    expect(loadConfig({ ...validEnv, MESSAGE_RETENTION_DAYS: "" }).messageRetentionDays).toBe(365);
+    for (const value of ["0", "7", "-1", "90.5", "setahun", "99999"]) {
+      expect(() => loadConfig({ ...validEnv, MESSAGE_RETENTION_DAYS: value })).toThrowError(ConfigError);
+    }
   });
 
   it("defaults NODE_ENV to development", () => {

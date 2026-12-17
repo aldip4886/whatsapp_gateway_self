@@ -3,6 +3,8 @@ import type { DatabaseClient } from "../../src/adapters/database/prisma-client.j
 import type { MetaCloudApi } from "../../src/adapters/whatsapp/meta-cloud-api.js";
 import { createWebhookStatusProcessor } from "../../src/workers/webhook-status-processor.js";
 
+const conversations = { record: vi.fn(async () => undefined) };
+
 describe("webhook status processor", () => {
   it("reconciles a normalized delivery status against its provider message ID", async () => {
     const occurredAt = new Date("2026-11-30T10:00:00.000Z");
@@ -23,7 +25,7 @@ describe("webhook status processor", () => {
       normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]),
       normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
-    const processor = createWebhookStatusProcessor(provider, database);
+    const processor = createWebhookStatusProcessor(provider, database, conversations);
 
     await processor({ id: "webhook-1", provider: "whatsapp", payload: {}, processedAt: null });
 
@@ -39,7 +41,7 @@ describe("webhook status processor", () => {
     const database = {} as DatabaseClient;
     const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]), normalizeAccountEvents: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
 
-    await createWebhookStatusProcessor(provider, database)({
+    await createWebhookStatusProcessor(provider, database, conversations)({
       id: "webhook-malformed", provider: "whatsapp", payload: { entry: [null] }, processedAt: null,
     });
 
@@ -64,7 +66,7 @@ describe("webhook status processor", () => {
       normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
 
-    await createWebhookStatusProcessor(provider, database)({ id: "webhook-2", provider: "whatsapp", payload: {}, processedAt: null });
+    await createWebhookStatusProcessor(provider, database, conversations)({ id: "webhook-2", provider: "whatsapp", payload: {}, processedAt: null });
 
     expect(createMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({
@@ -104,7 +106,7 @@ describe("webhook status processor", () => {
       await createWebhookStatusProcessor(providerWith([
         accountEvent("meta-waba-1", "ACCOUNT_RESTRICTION"),
         accountEvent("meta-waba-1", "ACCOUNT_VIOLATION"),
-      ]), database)({ id: "webhook-3", provider: "whatsapp", payload: {}, processedAt: null });
+      ]), database, conversations)({ id: "webhook-3", provider: "whatsapp", payload: {}, processedAt: null });
 
       expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { providerAccountId: { in: ["meta-waba-1"] } } }));
       expect(createMany).toHaveBeenCalledWith({
@@ -126,7 +128,7 @@ describe("webhook status processor", () => {
         whatsAppAccountEvent: { createMany },
       } as unknown as DatabaseClient;
 
-      await createWebhookStatusProcessor(providerWith([accountEvent("meta-unknown", "DISABLED_UPDATE")]), database)({
+      await createWebhookStatusProcessor(providerWith([accountEvent("meta-unknown", "DISABLED_UPDATE")]), database, conversations)({
         id: "webhook-4", provider: "whatsapp", payload: {}, processedAt: null,
       });
 
@@ -155,7 +157,27 @@ describe("webhook status processor", () => {
       normalizeAccountEvents: () => [],
     } as unknown as MetaCloudApi;
 
-    await expect(createWebhookStatusProcessor(provider, database)({ id: "webhook-5", provider: "whatsapp", payload: {}, processedAt: null })).rejects.toThrow("No send outcome found yet");
+    await expect(createWebhookStatusProcessor(provider, database, conversations)({ id: "webhook-5", provider: "whatsapp", payload: {}, processedAt: null })).rejects.toThrow("No send outcome found yet");
     expect(createMany).toHaveBeenCalledOnce();
+    expect(conversations.record).toHaveBeenCalledWith(expect.objectContaining({ id: "webhook-5" }), [expect.objectContaining({ providerMessageId: "wamid.in" })]);
+  });
+
+  it("stores an ordinary message instead of ignoring the webhook", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const record = vi.fn(async () => undefined);
+    const message = { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.in", phoneE164: "+6281200000001", text: "Terima kasih", occurredAt: new Date() };
+    const provider = {
+      normalizeInboundMessages: () => [message],
+      normalizeMarketingPreferences: () => [],
+      normalizeStatus: () => [],
+      normalizeReplies: () => [],
+      normalizeAccountEvents: () => [],
+    } as unknown as MetaCloudApi;
+
+    await createWebhookStatusProcessor(provider, {} as DatabaseClient, { record })({ id: "webhook-6", provider: "whatsapp", payload: {}, processedAt: null });
+
+    expect(record).toHaveBeenCalledWith(expect.anything(), [message]);
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
   });
 });

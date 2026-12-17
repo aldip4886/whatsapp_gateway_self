@@ -193,16 +193,60 @@ describe("MetaCloudApi", () => {
         { from: "6281200000001", id: "wamid.3", timestamp: "1765600000", type: "interactive", interactive: { button_reply: { id: "1", title: "Stop" } } },
         { from: "6281200000001", id: "wamid.4", timestamp: "1765600000", type: "image", image: { id: "media" } },
       ] }))).toEqual([
-        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", phoneE164: "+6281200000001", text: "STOP", occurredAt },
-        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.2", phoneE164: "+6281200000001", text: "Berhenti", repliedToProviderMessageId: "wamid.out", occurredAt },
-        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.3", phoneE164: "+6281200000001", text: "Stop", occurredAt },
-        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.4", phoneE164: "+6281200000001", occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", phoneE164: "+6281200000001", text: "STOP", content: { kind: "TEXT", providerType: "text" }, occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.2", phoneE164: "+6281200000001", text: "Berhenti", repliedToProviderMessageId: "wamid.out", content: { kind: "TEXT", providerType: "button" }, occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.3", phoneE164: "+6281200000001", text: "Stop", content: { kind: "TEXT", providerType: "interactive" }, occurredAt },
+        { providerPhoneNumberId: "phone-1", providerMessageId: "wamid.4", phoneE164: "+6281200000001", content: { kind: "IMAGE", providerType: "image", media: { providerMediaId: "media" } }, occurredAt },
       ]);
     });
 
     it("keeps a message whose sender is only a business-scoped user ID", () => {
       expect(provider.normalizeInboundMessages(webhook({ messages: [{ from_user_id: "ID.123", id: "wamid.1", timestamp: "1765600000", type: "text", text: { body: "STOP" } }] })))
-        .toEqual([{ providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", text: "STOP", occurredAt }]);
+        .toEqual([{ providerPhoneNumberId: "phone-1", providerMessageId: "wamid.1", providerUserId: "ID.123", text: "STOP", content: { kind: "TEXT", providerType: "text" }, occurredAt }]);
+    });
+
+    it("reads the sender's profile name and user ID from the matching contact", () => {
+      expect(provider.normalizeInboundMessages(webhook({
+        contacts: [
+          { wa_id: "6281200000002", user_id: "ID.2", profile: { name: "Ani" } },
+          { wa_id: "6281200000001", user_id: "ID.1", profile: { name: "Budi" } },
+          { user_id: "ID.3", profile: { name: "Citra" } },
+        ],
+        messages: [
+          { from: "6281200000001", id: "wamid.1", type: "text", text: { body: "a" } },
+          { from_user_id: "ID.3", id: "wamid.2", type: "text", text: { body: "b" } },
+        ],
+      }))).toMatchObject([{ providerUserId: "ID.1", profileName: "Budi" }, { providerUserId: "ID.3", profileName: "Citra" }]);
+    });
+
+    it("does not borrow the name or user ID of another contact", () => {
+      const [message] = provider.normalizeInboundMessages(webhook({
+        contacts: [{ wa_id: "6281200000002", user_id: "ID.2", profile: { name: "Ani" } }],
+        messages: [{ from: "6281200000001", id: "wamid.1", type: "text", text: { body: "a" } }],
+      }));
+      expect(message).not.toHaveProperty("providerUserId");
+      expect(message).not.toHaveProperty("profileName");
+    });
+
+    it("describes media and leaves every other type as a placeholder", () => {
+      const from = "6281200000001";
+      const messages = provider.normalizeInboundMessages(webhook({ messages: [
+        { from, id: "1", type: "document", document: { id: "m1", mime_type: "application/pdf", filename: "surat.pdf", caption: "STOP" } },
+        { from, id: "2", type: "audio", audio: { id: "m2", mime_type: "audio/ogg", voice: true } },
+        { from, id: "3", type: "location", location: { latitude: 1, longitude: 2 } },
+        { from, id: "4", type: "image" },
+        { from, id: "5" },
+        { from, id: "6", type: "interactive", interactive: { type: "list_reply", list_reply: { id: "x", title: "Jadwal" } } },
+      ] }));
+      expect(messages.map(({ content }) => content)).toEqual([
+        { kind: "DOCUMENT", providerType: "document", media: { providerMediaId: "m1", mimeType: "application/pdf", fileName: "surat.pdf", caption: "STOP" } },
+        { kind: "AUDIO", providerType: "audio", media: { providerMediaId: "m2", mimeType: "audio/ogg" } },
+        { kind: "UNSUPPORTED", providerType: "location" },
+        { kind: "UNSUPPORTED", providerType: "image" },
+        { kind: "UNSUPPORTED", providerType: "unknown" },
+        { kind: "TEXT", providerType: "interactive" },
+      ]);
+      expect(messages.map(({ text }) => text)).toEqual([undefined, undefined, undefined, undefined, undefined, "Jadwal"]);
     });
 
     it("does not lose a request because its timestamp is missing", () => {
@@ -219,7 +263,7 @@ describe("MetaCloudApi", () => {
         { ...item, wa_id: "6281200000001", value: "stop", category: "something_else" },
       ] }))).toEqual([
         { providerPhoneNumberId: "phone-1", phoneE164: "+6281200000001", value: "STOP", occurredAt },
-        { providerPhoneNumberId: "phone-1", value: "RESUME", occurredAt },
+        { providerPhoneNumberId: "phone-1", providerUserId: "ID.123", value: "RESUME", occurredAt },
       ]);
     });
 

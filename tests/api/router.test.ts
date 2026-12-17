@@ -319,6 +319,20 @@ describe("v1 API router", () => {
     expect(requestedLimit).toBe(5);
   });
 
+  it("lists conversations and reads one, passing the page and cursor on", async () => {
+    const calls: unknown[] = [];
+    const conversations = {
+      list: async (_context: AuthorizationContext, query: unknown) => { calls.push(query); return { conversations: [], total: 0, page: 2, limit: 10 }; },
+      get: async (_context: AuthorizationContext, id: string, query: unknown) => { calls.push({ id, query }); return { conversation: { id }, messages: [], nextCursor: null }; },
+    } as never;
+    const get = (path: string) => handleApiRequest(new Request(`http://localhost/api/v1/conversations${path}`), { ...dependencies(), conversations });
+
+    expect((await get("?page=2&limit=10")).status).toBe(200);
+    await expect((await get("/conversation-1?before=abc&limit=5")).json()).resolves.toMatchObject({ conversation: { id: "conversation-1" }, nextCursor: null });
+    expect(calls).toEqual([{ page: 2, limit: 10 }, { id: "conversation-1", query: { before: "abc", limit: 5 } }]);
+    expect((await get("?page=x")).status).toBe(400);
+  });
+
   it("rejects a non-numeric account event limit", async () => {
     const response = await handleApiRequest(new Request("http://localhost/api/v1/operations/account-events?limit=abc"), {
       ...dependencies(),
