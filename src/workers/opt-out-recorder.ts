@@ -8,6 +8,7 @@ type ConsentRequest = {
   source: "whatsapp-keyword" | "whatsapp-marketing-preference";
   providerPhoneNumberId: string;
   phoneE164?: string;
+  providerUserId?: string;
   repliedToProviderMessageId?: string;
   /** The same for every delivery of one request, so it is recorded once. */
   providerEventId: string;
@@ -20,6 +21,7 @@ function requestsFrom(messages: readonly NormalizedInboundMessage[], preferences
       source: "whatsapp-keyword",
       providerPhoneNumberId: message.providerPhoneNumberId,
       ...(message.phoneE164 ? { phoneE164: message.phoneE164 } : {}),
+      ...(message.providerUserId ? { providerUserId: message.providerUserId } : {}),
       ...(message.repliedToProviderMessageId ? { repliedToProviderMessageId: message.repliedToProviderMessageId } : {}),
       providerEventId: `message:${message.providerMessageId}`,
     })),
@@ -28,7 +30,8 @@ function requestsFrom(messages: readonly NormalizedInboundMessage[], preferences
       source: "whatsapp-marketing-preference",
       providerPhoneNumberId: preference.providerPhoneNumberId,
       ...(preference.phoneE164 ? { phoneE164: preference.phoneE164 } : {}),
-      providerEventId: ["preference", preference.providerPhoneNumberId, preference.phoneE164, preference.value, preference.occurredAt.getTime()].join(":"),
+      ...(preference.providerUserId ? { providerUserId: preference.providerUserId } : {}),
+      providerEventId: ["preference", preference.providerPhoneNumberId, preference.phoneE164 ?? preference.providerUserId, preference.value, preference.occurredAt.getTime()].join(":"),
     })),
   ];
 }
@@ -50,7 +53,7 @@ export async function recordOptOuts(
       where: { providerPhoneNumberId: request.providerPhoneNumberId },
       select: { id: true, organizationId: true },
     });
-    const contactId = sender && await findContact(database, sender.organizationId, request);
+    const contactId = sender && await findContact(database, sender, request);
     if (!sender || !contactId) {
       console.info(JSON.stringify({
         event: "webhook_opt_out_unmatched",
@@ -68,9 +71,14 @@ export async function recordOptOuts(
 
 /**
  * An unknown number becomes a contact, so that the opt-out still applies if the
- * number is uploaded later. Without a number, the message they replied to identifies them.
+ * number is uploaded later. Without a number, the message they replied to or an
+ * earlier conversation with the same user ID identifies them.
  */
-async function findContact(database: DatabaseClient, organizationId: string, request: ConsentRequest): Promise<string | undefined> {
+async function findContact(
+  database: DatabaseClient,
+  { id: senderId, organizationId }: { id: string; organizationId: string },
+  request: ConsentRequest,
+): Promise<string | undefined> {
   if (request.phoneE164) {
     const contact = await database.contact.upsert({
       where: { organizationId_phoneE164: { organizationId, phoneE164: request.phoneE164 } },
@@ -80,12 +88,17 @@ async function findContact(database: DatabaseClient, organizationId: string, req
     });
     return contact.id;
   }
-  if (!request.repliedToProviderMessageId) return undefined;
-  const outcome = await database.messageSendOutcome.findFirst({
+  const outcome = request.repliedToProviderMessageId ? await database.messageSendOutcome.findFirst({
     where: { organizationId, providerMessageId: request.repliedToProviderMessageId },
     select: { recipientId: true },
+  }) : null;
+  if (outcome) return outcome.recipientId;
+  if (!request.providerUserId) return undefined;
+  const conversation = await database.conversation.findUnique({
+    where: { senderId_providerUserId: { senderId, providerUserId: request.providerUserId } },
+    select: { contactId: true },
   });
-  return outcome?.recipientId;
+  return conversation?.contactId ?? undefined;
 }
 
 async function recordRequest(

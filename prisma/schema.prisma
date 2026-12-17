@@ -49,6 +49,16 @@ enum ContactImportStatus {
   COMMITTED
 }
 
+enum ConversationMessageKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  STICKER
+  UNSUPPORTED
+}
+
 enum MessageSendStatus {
   SENDING
   UNKNOWN
@@ -172,6 +182,7 @@ model Sender {
   organization          Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   waba                  WhatsAppBusinessAccount @relation(fields: [wabaId], references: [id], onDelete: Restrict)
   sessions              AdminSession[]
+  conversations         Conversation[]
 
   @@index([organizationId, isActive])
 }
@@ -245,6 +256,7 @@ model CampaignRecipient {
 
   @@unique([campaignId, id])
   @@index([campaignId])
+  @@index([recipientId])
 }
 
 model Contact {
@@ -259,6 +271,7 @@ model Contact {
   tags        ContactTag[]
   groups      ContactGroupMember[]
   participations ParticipantListEntry[]
+  conversations Conversation[]
 
   @@unique([organizationId, phoneE164])
   @@index([organizationId, deletedAt, createdAt])
@@ -434,6 +447,50 @@ model Consent {
   @@index([contactId, organizationId, senderId, recordedAt])
 }
 
+/// One per customer and sender. Campaign messages are read from MessageSendOutcome, not copied here.
+model Conversation {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  senderId       String    @db.Uuid
+  /// Null while WhatsApp has shown only a user ID and no phone number.
+  contactId      String?   @db.Uuid
+  /// Meta's business-scoped user ID.
+  providerUserId String?
+  profileName    String?
+  lastMessageAt  DateTime
+  /// When the customer last wrote; system notices do not count.
+  lastInboundAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  sender         Sender    @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  contact        Contact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  messages       ConversationMessage[]
+
+  @@unique([senderId, contactId])
+  @@unique([senderId, providerUserId])
+  @@index([organizationId, lastMessageAt])
+}
+
+/// A message from a customer. Deleted after MESSAGE_RETENTION_DAYS.
+model ConversationMessage {
+  id                         String                  @id @default(uuid()) @db.Uuid
+  conversationId             String                  @db.Uuid
+  organizationId             String                  @db.Uuid
+  providerMessageId          String                  @unique
+  kind                       ConversationMessageKind
+  providerType               String
+  text                       String?
+  media                      Json?
+  repliedToProviderMessageId String?
+  /// The provider's time, which orders the conversation.
+  occurredAt                 DateTime
+  createdAt                  DateTime                @default(now())
+  conversation               Conversation            @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, occurredAt, id])
+  @@index([occurredAt])
+}
+
 model AuditLog {
   id             String   @id @default(uuid()) @db.Uuid
   organizationId String   @db.Uuid
@@ -454,6 +511,7 @@ model WebhookEvent {
   accountEvents  WhatsAppAccountEvent[]
 
   @@index([provider, receivedAt])
+  @@index([receivedAt])
 }
 
 model ApiKey {
@@ -485,4 +543,5 @@ model MessageSendOutcome {
 
   @@index([campaignId, status])
   @@index([organizationId, createdAt])
+  @@index([recipientSnapshotId])
 }

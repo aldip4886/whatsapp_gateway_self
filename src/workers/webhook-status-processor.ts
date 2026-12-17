@@ -6,6 +6,7 @@ import type { StoredWebhookEvent } from "./webhook-processing-worker.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
 import { recordAccountEvents } from "./account-event-recorder.js";
 import { recordOptOuts } from "./opt-out-recorder.js";
+import type { ConversationRecorder } from "./conversation-recorder.js";
 
 const priorStatuses: Record<NormalizedStatusEvent["status"], MessageSendStatus[]> = {
   SENT: ["SENDING", "UNKNOWN", "RETRYABLE", "SENT"],
@@ -14,22 +15,30 @@ const priorStatuses: Record<NormalizedStatusEvent["status"], MessageSendStatus[]
   FAILED: ["SENDING", "UNKNOWN", "RETRYABLE", "SENT"],
 };
 
-export function createWebhookStatusProcessor(provider: MetaCloudApi, database: DatabaseClient) {
+export function createWebhookStatusProcessor(
+  provider: MetaCloudApi,
+  database: DatabaseClient,
+  conversations: Pick<ConversationRecorder, "record">,
+) {
   return async (event: StoredWebhookEvent): Promise<void> => {
     if (event.provider !== "whatsapp") throw new Error(`Unsupported webhook provider: ${event.provider}.`);
 
+    const messages = provider.normalizeInboundMessages(event.payload);
     // First, so that a later failure in the same webhook cannot delay an opt-out.
     const optOutRequests = await recordOptOuts(
       database,
       event,
-      provider.normalizeInboundMessages(event.payload),
+      messages,
       provider.normalizeMarketingPreferences(event.payload),
     );
+
+    // Before the statuses: one that is still unknown fails the webhook until a later attempt.
+    if (messages.length > 0) await conversations.record(event, messages);
 
     const statuses = provider.normalizeStatus(event.payload);
     const replies = provider.normalizeReplies(event.payload);
     const accountEvents = provider.normalizeAccountEvents(event.payload);
-    if (statuses.length === 0 && replies.length === 0 && accountEvents.length === 0 && optOutRequests === 0) {
+    if (statuses.length === 0 && replies.length === 0 && accountEvents.length === 0 && messages.length === 0 && optOutRequests === 0) {
       console.info(JSON.stringify({
         event: "webhook_event_ignored",
         provider: event.provider,

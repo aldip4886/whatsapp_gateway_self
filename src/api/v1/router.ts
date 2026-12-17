@@ -20,6 +20,7 @@ import type { TemplateSynchronizer } from "../../modules/templates/application/t
 import type { CampaignQueryService } from "../../modules/campaigns/application/campaign-queries.js";
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
+import type { ConversationService } from "../../modules/conversations/application/conversation-service.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { CampaignAudienceInput } from "../../modules/campaigns/application/campaign-authoring.js";
 import type { CampaignMessage, TemplateVariable } from "../../modules/campaigns/domain/personalization.js";
@@ -49,6 +50,7 @@ export type ApiDependencies = {
   campaignQueries?: Pick<CampaignQueryService, "list" | "get">;
   senders?: Pick<SenderDirectory, "listActive">;
   accountEvents?: Pick<AccountEventLog, "listRecent">;
+  conversations?: Pick<ConversationService, "list" | "get">;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -187,6 +189,18 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/account-events" && dependencies.accountEvents) {
       return json({ events: await dependencies.accountEvents.listRecent(context, paginationValue(url, "limit", 20)) });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/conversations" && dependencies.conversations) {
+      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25) }));
+    }
+    const conversationMatch = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)$/);
+    if (request.method === "GET" && conversationMatch && dependencies.conversations) {
+      const before = url.searchParams.get("before");
+      return json(await dependencies.conversations.get(context, conversationMatch[1]!, {
+        ...(before === null ? {} : { before }),
+        limit: paginationValue(url, "limit", 50),
+      }));
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/templates" && dependencies.templates) {

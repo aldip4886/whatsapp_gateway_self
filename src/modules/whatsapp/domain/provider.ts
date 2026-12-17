@@ -25,11 +25,25 @@ export type NormalizedReplyEvent = {
   occurredAt: Date;
 };
 
+export type InboundMessageKind = "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" | "STICKER" | "UNSUPPORTED";
+
+export type InboundContent = {
+  kind: InboundMessageKind;
+  /** Meta's own type name, such as `location` for an UNSUPPORTED message. */
+  providerType: string;
+  media?: { providerMediaId: string; mimeType?: string; fileName?: string; caption?: string };
+};
+
 /** A message from a contact. Meta can leave out the phone number and send only a user ID. */
 export type NormalizedInboundMessage = {
   providerPhoneNumberId: string;
   providerMessageId: string;
   phoneE164?: string;
+  /** Meta's business-scoped user ID. */
+  providerUserId?: string;
+  /** The name the contact chose in WhatsApp. */
+  profileName?: string;
+  content: InboundContent;
   /** Typed text or the label of a pressed button. */
   text?: string;
   repliedToProviderMessageId?: string;
@@ -40,6 +54,7 @@ export type NormalizedInboundMessage = {
 export type NormalizedMarketingPreference = {
   providerPhoneNumberId: string;
   phoneE164?: string;
+  providerUserId?: string;
   value: "STOP" | "RESUME";
   occurredAt: Date;
 };

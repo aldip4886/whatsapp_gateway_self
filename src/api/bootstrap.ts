@@ -45,6 +45,8 @@ import { TemplateSynchronizer } from "../modules/templates/application/template-
 import { SenderDirectory } from "../modules/whatsapp/application/sender-directory.js";
 import { AccountEventLog } from "../modules/whatsapp/application/account-event-log.js";
 import { PrismaAccountEventRepository } from "../adapters/database/account-event-repository.js";
+import { ConversationService } from "../modules/conversations/application/conversation-service.js";
+import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
 import { PrismaSenderRepository } from "../adapters/database/sender-repository.js";
 import { CampaignQueryService } from "../modules/campaigns/application/campaign-queries.js";
 import { PrismaCampaignQueryRepository } from "../adapters/database/campaign-query-repository.js";
@@ -143,6 +145,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     campaignQueries: new CampaignQueryService(new PrismaCampaignQueryRepository(database)),
     senders: new SenderDirectory(new PrismaSenderRepository(database)),
     accountEvents: new AccountEventLog(new PrismaAccountEventRepository(database)),
+    conversations: new ConversationService(new PrismaConversationRepository(database)),
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },

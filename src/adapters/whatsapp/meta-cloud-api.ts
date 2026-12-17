@@ -1,6 +1,8 @@
 import {
   ACCOUNT_EVENT_FIELDS,
   type AccountEventField,
+  type InboundContent,
+  type InboundMessageKind,
   type NormalizedAccountEvent,
   type NormalizedInboundMessage,
   type NormalizedMarketingPreference,
@@ -49,8 +51,56 @@ function dateFromUnixSeconds(seconds: unknown): Date {
 }
 
 function messageText(message: Record<string, unknown>): string | undefined {
-  const text = asRecord(message.text)?.body ?? asRecord(message.button)?.text ?? asRecord(asRecord(message.interactive)?.button_reply)?.title;
+  const interactive = asRecord(message.interactive);
+  const text = asRecord(message.text)?.body
+    ?? asRecord(message.button)?.text
+    ?? asRecord(interactive?.button_reply)?.title
+    ?? asRecord(interactive?.list_reply)?.title;
   return typeof text === "string" ? text : undefined;
+}
+
+const MEDIA_KINDS: ReadonlyMap<string, InboundMessageKind> = new Map([
+  ["image", "IMAGE"],
+  ["video", "VIDEO"],
+  ["audio", "AUDIO"],
+  ["document", "DOCUMENT"],
+  ["sticker", "STICKER"],
+]);
+
+/** Anything that is not text or complete media becomes an UNSUPPORTED placeholder. */
+function messageContent(message: Record<string, unknown>, text: string | undefined): InboundContent {
+  const providerType = typeof message.type === "string" ? message.type : "unknown";
+  if (text !== undefined) return { kind: "TEXT", providerType };
+  const kind = MEDIA_KINDS.get(providerType);
+  const media = asRecord(message[providerType]);
+  if (!kind || !media || typeof media.id !== "string") return { kind: "UNSUPPORTED", providerType };
+  return {
+    kind,
+    providerType,
+    media: {
+      providerMediaId: media.id,
+      ...(typeof media.mime_type === "string" ? { mimeType: media.mime_type } : {}),
+      ...(typeof media.filename === "string" ? { fileName: media.filename } : {}),
+      ...(typeof media.caption === "string" ? { caption: media.caption } : {}),
+    },
+  };
+}
+
+function userId(value: unknown): { providerUserId?: string } {
+  return typeof value === "string" && value ? { providerUserId: value } : {};
+}
+
+/** User ID and profile name of a message's sender, from the webhook's contact with the same number or ID. */
+function senderIdentity(message: Record<string, unknown>, contacts: unknown): { providerUserId?: string; profileName?: string } {
+  const contact = (Array.isArray(contacts) ? contacts : []).map(asRecord).find((item) => item !== undefined && (
+    (typeof message.from === "string" && item.wa_id === message.from)
+    || (typeof message.from_user_id === "string" && item.user_id === message.from_user_id)
+  ));
+  const profileName = asRecord(contact?.profile)?.name;
+  return {
+    ...userId(message.from_user_id ?? contact?.user_id),
+    ...(typeof profileName === "string" && profileName ? { profileName } : {}),
+  };
 }
 
 function isAccountEventField(value: unknown): value is AccountEventField {
@@ -232,7 +282,9 @@ export class MetaCloudApi implements WhatsAppProvider {
           providerPhoneNumberId,
           providerMessageId: message.id,
           ...phoneFromWaId(message.from),
+          ...senderIdentity(message, value.contacts),
           ...(text === undefined ? {} : { text }),
+          content: messageContent(message, text),
           ...(typeof repliedTo === "string" ? { repliedToProviderMessageId: repliedTo } : {}),
           occurredAt: dateFromUnixSeconds(message.timestamp),
         }];
@@ -247,7 +299,7 @@ export class MetaCloudApi implements WhatsAppProvider {
         const preference = asRecord(item);
         const choice = preference?.value === "stop" ? "STOP" : preference?.value === "resume" ? "RESUME" : undefined;
         if (!preference || preference.category !== "marketing_messages" || !choice) return [];
-        return [{ providerPhoneNumberId, ...phoneFromWaId(preference.wa_id), value: choice, occurredAt: dateFromUnixSeconds(preference.timestamp) }];
+        return [{ providerPhoneNumberId, ...phoneFromWaId(preference.wa_id), ...userId(preference.user_id), value: choice, occurredAt: dateFromUnixSeconds(preference.timestamp) }];
       });
     });
   }

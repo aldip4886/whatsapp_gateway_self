@@ -13,6 +13,8 @@ import { createWebhookProcessingWorker } from "./webhook-processing-worker.js";
 import { createWebhookStatusProcessor } from "./webhook-status-processor.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
 import { startPolling } from "./polling.js";
+import { ConversationRecorder } from "./conversation-recorder.js";
+import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
 import { PrismaAuditWriter } from "../adapters/database/audit-writer.js";
 import { PrismaCampaignStateStore } from "../adapters/database/campaign-state-store.js";
 import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
@@ -21,6 +23,8 @@ import { ScheduledCampaignRunner } from "../modules/campaigns/application/schedu
 import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
 
 const SCHEDULE_POLL_INTERVAL_MS = 15_000;
+const RETENTION_INTERVAL_MS = 60 * 60 * 1_000;
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const config = loadConfig(process.env);
 const accessToken = config.whatsappAccessToken;
@@ -142,10 +146,11 @@ worker = new Worker<DispatchJob>(CAMPAIGN_DISPATCH_QUEUE, async (job, token) => 
   },
 });
 const webhookEvents = new PrismaWebhookEventStore(database);
+const conversations = new PrismaConversationRepository(database);
 const webhookWorker = createWebhookProcessingWorker(
   redisConnection(config.redisUrl),
   webhookEvents,
-  createWebhookStatusProcessor(provider, database),
+  createWebhookStatusProcessor(provider, database, new ConversationRecorder(conversations)),
 );
 
 const audit = new PrismaAuditWriter(database);
@@ -167,6 +172,13 @@ const schedulePolling = startPolling(() => scheduledCampaigns.runDue(), SCHEDULE
   console.error(JSON.stringify({ event: "campaign_schedule_poll_failed", message: error instanceof Error ? error.message : String(error) }));
 });
 
+const retention = startPolling(async () => {
+  const purged = await conversations.purgeBefore(new Date(Date.now() - config.messageRetentionDays * DAY_MS));
+  if (Object.values(purged).some((count) => count > 0)) console.info(JSON.stringify({ event: "message_retention_applied", ...purged }));
+}, RETENTION_INTERVAL_MS, (error) => {
+  console.error(JSON.stringify({ event: "message_retention_failed", message: error instanceof Error ? error.message : String(error) }));
+});
+
 worker.on("failed", (job, error) => {
   console.error(JSON.stringify({ event: "whatsapp_send_job_failed", jobId: job?.id, attemptsMade: job?.attemptsMade, failureClass: classifyProviderError(error), message: error.message }));
 });
@@ -184,7 +196,7 @@ let closing = false;
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
-  await Promise.all([worker.close(), webhookWorker.close(), schedulePolling.close()]);
+  await Promise.all([worker.close(), webhookWorker.close(), schedulePolling.close(), retention.close()]);
   await dispatchQueue.close();
   await database.$disconnect();
 }
