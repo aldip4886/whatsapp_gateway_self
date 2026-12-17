@@ -25,6 +25,25 @@ export type NormalizedReplyEvent = {
   occurredAt: Date;
 };
 
+/** A message from a contact. Meta can leave out the phone number and send only a user ID. */
+export type NormalizedInboundMessage = {
+  providerPhoneNumberId: string;
+  providerMessageId: string;
+  phoneE164?: string;
+  /** Typed text or the label of a pressed button. */
+  text?: string;
+  repliedToProviderMessageId?: string;
+  occurredAt: Date;
+};
+
+/** A contact's marketing choice in WhatsApp's own settings. */
+export type NormalizedMarketingPreference = {
+  providerPhoneNumberId: string;
+  phoneE164?: string;
+  value: "STOP" | "RESUME";
+  occurredAt: Date;
+};
+
 /** Webhook fields that describe the WABA or its phone numbers rather than a message. */
 export const ACCOUNT_EVENT_FIELDS = ["account_update", "account_review_update", "phone_number_quality_update"] as const;
 
@@ -42,5 +61,7 @@ export interface WhatsAppProvider {
   send(message: ProviderOutboundMessage): Promise<ProviderSendResult>;
   normalizeStatus(payload: unknown): readonly NormalizedStatusEvent[];
   normalizeReplies(payload: unknown): readonly NormalizedReplyEvent[];
+  normalizeInboundMessages(payload: unknown): readonly NormalizedInboundMessage[];
+  normalizeMarketingPreferences(payload: unknown): readonly NormalizedMarketingPreference[];
   normalizeAccountEvents(payload: unknown): readonly NormalizedAccountEvent[];
 }

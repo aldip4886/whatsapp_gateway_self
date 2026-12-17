@@ -427,6 +427,8 @@ model Consent {
   source       String
   scope        String
   recordedAt   DateTime      @default(now())
+  /// The WhatsApp request behind this record; null for consent recorded here.
+  providerEventId String?    @unique
   contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
 
   @@index([contactId, organizationId, senderId, recordedAt])

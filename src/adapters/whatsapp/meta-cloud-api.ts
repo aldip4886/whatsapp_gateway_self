@@ -2,6 +2,8 @@ import {
   ACCOUNT_EVENT_FIELDS,
   type AccountEventField,
   type NormalizedAccountEvent,
+  type NormalizedInboundMessage,
+  type NormalizedMarketingPreference,
   type NormalizedStatusEvent,
   type NormalizedReplyEvent,
   type ProviderOutboundMessage,
@@ -19,6 +21,36 @@ function retryAfterMilliseconds(value: string | null): number | undefined {
   if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1_000);
   const retryAt = Date.parse(value);
   return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
+}
+
+/** The `value` of every change that names the receiving phone number, with that number's ID. */
+function phoneNumberChanges(payload: unknown): ReadonlyArray<{ providerPhoneNumberId: string; value: Record<string, unknown> }> {
+  const entries = asRecord(payload)?.entry;
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry) => {
+    const changes = asRecord(entry)?.changes;
+    if (!Array.isArray(changes)) return [];
+    return changes.flatMap((change) => {
+      const value = asRecord(asRecord(change)?.value);
+      const providerPhoneNumberId = asRecord(value?.metadata)?.phone_number_id;
+      return value && typeof providerPhoneNumberId === "string" ? [{ providerPhoneNumberId, value }] : [];
+    });
+  });
+}
+
+function phoneFromWaId(waId: unknown): { phoneE164?: string } {
+  return typeof waId === "string" && /^[1-9]\d{7,14}$/.test(waId) ? { phoneE164: `+${waId}` } : {};
+}
+
+/** Falls back to now: a missing timestamp must not lose the message. */
+function dateFromUnixSeconds(seconds: unknown): Date {
+  const date = new Date(typeof seconds === "string" || typeof seconds === "number" ? Number(seconds) * 1_000 : Number.NaN);
+  return Number.isFinite(date.getTime()) ? date : new Date();
+}
+
+function messageText(message: Record<string, unknown>): string | undefined {
+  const text = asRecord(message.text)?.body ?? asRecord(message.button)?.text ?? asRecord(asRecord(message.interactive)?.button_reply)?.title;
+  return typeof text === "string" ? text : undefined;
 }
 
 function isAccountEventField(value: unknown): value is AccountEventField {
@@ -186,6 +218,38 @@ export class MetaCloudApi implements WhatsAppProvider {
       }
     }
     return replies;
+  }
+
+  normalizeInboundMessages(payload: unknown): readonly NormalizedInboundMessage[] {
+    return phoneNumberChanges(payload).flatMap(({ providerPhoneNumberId, value }) => {
+      if (!Array.isArray(value.messages)) return [];
+      return value.messages.flatMap((item): NormalizedInboundMessage[] => {
+        const message = asRecord(item);
+        if (!message || typeof message.id !== "string") return [];
+        const text = messageText(message);
+        const repliedTo = asRecord(message.context)?.id;
+        return [{
+          providerPhoneNumberId,
+          providerMessageId: message.id,
+          ...phoneFromWaId(message.from),
+          ...(text === undefined ? {} : { text }),
+          ...(typeof repliedTo === "string" ? { repliedToProviderMessageId: repliedTo } : {}),
+          occurredAt: dateFromUnixSeconds(message.timestamp),
+        }];
+      });
+    });
+  }
+
+  normalizeMarketingPreferences(payload: unknown): readonly NormalizedMarketingPreference[] {
+    return phoneNumberChanges(payload).flatMap(({ providerPhoneNumberId, value }) => {
+      if (!Array.isArray(value.user_preferences)) return [];
+      return value.user_preferences.flatMap((item): NormalizedMarketingPreference[] => {
+        const preference = asRecord(item);
+        const choice = preference?.value === "stop" ? "STOP" : preference?.value === "resume" ? "RESUME" : undefined;
+        if (!preference || preference.category !== "marketing_messages" || !choice) return [];
+        return [{ providerPhoneNumberId, ...phoneFromWaId(preference.wa_id), value: choice, occurredAt: dateFromUnixSeconds(preference.timestamp) }];
+      });
+    });
   }
 
   normalizeAccountEvents(payload: unknown): readonly NormalizedAccountEvent[] {
