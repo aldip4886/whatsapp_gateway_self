@@ -4,7 +4,7 @@ import type { DispatchResult } from "../../messaging/domain/types.js";
 import { CampaignPreflight, type CampaignPreflightDependencies } from "./campaign-preflight.js";
 import { CampaignControls, type CampaignStateStore } from "./campaign-controls.js";
 import type { AuditWriter } from "../../../platform/audit.js";
-import type { CampaignState } from "../domain/types.js";
+import type { CampaignState, ValidatedCampaign } from "../domain/types.js";
 import { CampaignAuthoringService, type CampaignDraftInput, type CampaignDraftRepository } from "./campaign-authoring.js";
 import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
 
@@ -41,14 +41,32 @@ export class CampaignService {
       throw new Error("Campaign does not belong to the authorized organization.");
     }
     if (this.controls) await this.controls.transition(campaignId, "QUEUED", context.organizationId);
+    return this.queueRecipients(command);
+  }
+
+  /** Starts a campaign the scheduler has already claimed as QUEUED; no user is involved. */
+  async startClaimed(campaignId: string, organizationId: string): Promise<DispatchResult> {
+    const command = await this.preflight.validate(campaignId);
+    if (command.organizationId !== organizationId) {
+      throw new Error("Campaign does not belong to the claimed organization.");
+    }
+    return this.queueRecipients(command);
+  }
+
+  private async queueRecipients(command: ValidatedCampaign): Promise<DispatchResult> {
     const result = await this.dispatch.dispatch(command);
-    if (this.controls) await this.controls.startAfterDispatch(campaignId, context.organizationId, result.queued);
+    if (this.controls) await this.controls.startAfterDispatch(command.campaignId, command.organizationId, result.queued);
     return result;
   }
 
   async transitionCampaign(context: AuthorizationContext, campaignId: string, state: CampaignState): Promise<void> {
     if (!this.controls) throw new Error("Campaign controls are unavailable.");
     await this.controls.transitionAuthorized(context, campaignId, state);
+  }
+
+  async resumeCampaign(context: AuthorizationContext, campaignId: string): Promise<CampaignState> {
+    if (!this.controls) throw new Error("Campaign controls are unavailable.");
+    return this.controls.resumeAuthorized(context, campaignId);
   }
 
   async approveCampaign(context: AuthorizationContext, campaignId: string): Promise<void> {

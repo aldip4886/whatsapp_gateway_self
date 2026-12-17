@@ -1,14 +1,17 @@
 import type { CampaignStateStore } from "../../modules/campaigns/application/campaign-controls.js";
+import type { ClaimedCampaign, ScheduledCampaignStore } from "../../modules/campaigns/application/scheduled-campaigns.js";
 import type { CampaignState } from "../../modules/campaigns/domain/types.js";
 import type { DatabaseClient } from "./prisma-client.js";
 
-export class PrismaCampaignStateStore implements CampaignStateStore {
+const CLAIM_CANDIDATES = 20;
+
+export class PrismaCampaignStateStore implements CampaignStateStore, ScheduledCampaignStore {
   constructor(private readonly database: DatabaseClient) {}
 
   async get(campaignId: string) {
     const campaign = await this.database.campaign.findUnique({
       where: { id: campaignId },
-      select: { id: true, organizationId: true, state: true },
+      select: { id: true, organizationId: true, state: true, scheduledAt: true, queuedRecipientCount: true },
     });
     return campaign;
   }
@@ -54,6 +57,38 @@ export class PrismaCampaignStateStore implements CampaignStateStore {
     const result = await this.database.campaign.updateMany({
       where: { id: campaignId, organizationId, state: "DRAFT" },
       data: { state: "SCHEDULED", scheduledAt },
+    });
+    return result.count === 1;
+  }
+
+  async claimNext({ now, interruptedBefore }: { now: Date; interruptedBefore: Date }): Promise<ClaimedCampaign | null> {
+    for (;;) {
+      const candidates = await this.database.campaign.findMany({
+        where: {
+          scheduledAt: { lte: now },
+          OR: [{ state: "SCHEDULED" }, { state: "QUEUED", updatedAt: { lt: interruptedBefore } }],
+        },
+        orderBy: { scheduledAt: "asc" },
+        take: CLAIM_CANDIDATES,
+        select: { id: true, organizationId: true, state: true },
+      });
+      if (candidates.length === 0) return null;
+      for (const { id, organizationId, state } of candidates) {
+        const recovered = state === "QUEUED";
+        // The condition repeats here so that only one worker wins each campaign.
+        const claim = await this.database.campaign.updateMany({
+          where: { id, state, scheduledAt: { lte: now }, ...(recovered ? { updatedAt: { lt: interruptedBefore } } : {}) },
+          data: { state: "QUEUED", updatedAt: now },
+        });
+        if (claim.count === 1) return { id, organizationId, recovered };
+      }
+    }
+  }
+
+  async fail(campaignId: string, reason: string): Promise<boolean> {
+    const result = await this.database.campaign.updateMany({
+      where: { id: campaignId, state: "QUEUED" },
+      data: { state: "FAILED", failureReason: reason },
     });
     return result.count === 1;
   }

@@ -29,6 +29,8 @@ export type CampaignDetail = {
   recipientCount: number;
   updatedAt: Date;
   scheduledAt?: Date;
+  /** Present when an automatic start failed. */
+  failureReason?: string;
   senderId: string;
   approvalThreshold: number;
   message: OutboundMessage;

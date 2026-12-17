@@ -39,6 +39,10 @@ export class BullMqDispatchQueue implements DispatchQueue {
     return { enqueued: Boolean(added), idempotencyKey: job.idempotencyKey };
   }
 
+  async isQueued(idempotencyKey: string): Promise<boolean> {
+    return Boolean(await this.queue.getJob(bullMqJobId(idempotencyKey)));
+  }
+
   async close(): Promise<void> {
     await this.queue.close();
   }

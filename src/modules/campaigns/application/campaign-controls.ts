@@ -7,14 +7,23 @@ const allowedTransitions: Record<CampaignState, readonly CampaignState[]> = {
   SCHEDULED: ["QUEUED", "PAUSED", "CANCELLED"],
   QUEUED: ["RUNNING", "COMPLETED", "PAUSED", "CANCELLED", "FAILED"],
   RUNNING: ["COMPLETED", "PAUSED", "CANCELLED", "FAILED"],
-  PAUSED: ["QUEUED", "RUNNING", "CANCELLED"],
+  PAUSED: ["SCHEDULED", "QUEUED", "RUNNING", "CANCELLED"],
   CANCELLED: [],
   COMPLETED: [],
   FAILED: ["QUEUED", "CANCELLED"],
 };
 
+export type CampaignStateRecord = {
+  id: string;
+  organizationId: string;
+  state: CampaignState;
+  scheduledAt?: Date | null;
+  /** Zero until every recipient job of a start has been queued. */
+  queuedRecipientCount?: number;
+};
+
 export interface CampaignStateStore {
-  get(campaignId: string): Promise<{ id: string; organizationId: string; state: CampaignState } | null>;
+  get(campaignId: string): Promise<CampaignStateRecord | null>;
   transition(campaignId: string, from: CampaignState, to: CampaignState): Promise<void>;
   startAfterDispatch?(campaignId: string, queuedRecipientCount: number): Promise<CampaignState | null>;
   approve?(campaignId: string, organizationId: string): Promise<boolean>;
@@ -52,6 +61,24 @@ export class CampaignControls {
   async transitionAuthorized(context: AuthorizationContext, campaignId: string, to: CampaignState): Promise<void> {
     requirePermission(context, "campaign:write");
     await this.transition(campaignId, to, context.organizationId);
+  }
+
+  /**
+   * A scheduled campaign paused before its start finished goes back to
+   * SCHEDULED, because RUNNING without queued recipients would never complete.
+   */
+  async resumeAuthorized(context: AuthorizationContext, campaignId: string): Promise<CampaignState> {
+    requirePermission(context, "campaign:write");
+    const campaign = await this.store.get(campaignId);
+    if (!campaign || campaign.organizationId !== context.organizationId) {
+      throw new CampaignControlError("CAMPAIGN_NOT_FOUND", "Campaign was not found.");
+    }
+    if (campaign.state !== "PAUSED") {
+      throw new CampaignControlError("INVALID_CAMPAIGN_TRANSITION", `Cannot resume campaign from ${campaign.state}.`);
+    }
+    const target: CampaignState = campaign.scheduledAt && campaign.queuedRecipientCount === 0 ? "SCHEDULED" : "RUNNING";
+    await this.transition(campaignId, target, context.organizationId);
+    return target;
   }
 
   async approveAuthorized(context: AuthorizationContext, campaignId: string): Promise<void> {

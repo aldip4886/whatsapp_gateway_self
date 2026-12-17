@@ -17,6 +17,7 @@ const campaignSelect = {
   state: true,
   approved: true,
   scheduledAt: true,
+  failureReason: true,
   updatedAt: true,
   senderId: true,
   approvalThreshold: true,
@@ -31,6 +32,7 @@ type CampaignRow = {
   state: CampaignState;
   approved: boolean;
   scheduledAt: Date | null;
+  failureReason: string | null;
   updatedAt: Date;
   senderId: string;
   approvalThreshold: number;
@@ -56,6 +58,7 @@ function toDetail(row: CampaignRow): CampaignDetail {
     recipientCount: row._count.recipients,
     updatedAt: row.updatedAt,
     ...(row.scheduledAt ? { scheduledAt: row.scheduledAt } : {}),
+    ...(row.failureReason ? { failureReason: row.failureReason } : {}),
     senderId: row.senderId,
     approvalThreshold: row.approvalThreshold,
     // Written only by campaign authoring after validation.

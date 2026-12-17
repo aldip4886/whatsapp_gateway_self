@@ -15,6 +15,8 @@ export interface DispatchQueue {
    * command may call enqueue again after a partial failure.
    */
   enqueue(job: DispatchJob): Promise<void>;
+  /** True when an earlier, interrupted dispatch already queued this recipient. */
+  isQueued?(idempotencyKey: string): Promise<boolean>;
 }
 
 export interface AuditLog {
@@ -73,12 +75,15 @@ export class CampaignDispatch {
     let suppressed = 0;
 
     for (const recipient of command.recipients) {
+      const idempotencyKey = `${command.campaignId}:${recipient.recipientSnapshotId}`;
       if (await this.dependencies.eligibility.isSuppressed({
         organizationId: command.organizationId,
         senderId: command.senderId,
         recipientId: recipient.recipientId,
       })) {
-        suppressed += 1;
+        // An existing job settles as a consent failure, so the total must include it.
+        if (await this.dependencies.queue.isQueued?.(idempotencyKey)) queued += 1;
+        else suppressed += 1;
         continue;
       }
 
@@ -90,7 +95,7 @@ export class CampaignDispatch {
         recipientId: recipient.recipientId,
         phoneE164: recipient.phoneE164,
         message: command.message,
-        idempotencyKey: `${command.campaignId}:${recipient.recipientSnapshotId}`,
+        idempotencyKey,
       });
       queued += 1;
     }

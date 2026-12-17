@@ -2,16 +2,25 @@ import { DelayedError, Worker } from "bullmq";
 import { MetaCloudApi, MetaCloudApiError } from "../adapters/whatsapp/meta-cloud-api.js";
 import { createDatabaseClient } from "../adapters/database/prisma-client.js";
 import { PrismaConsentPolicy } from "../adapters/database/consent-policy.js";
-import { redisConnection } from "../api/bootstrap.js";
+import { campaignDispatchDependencies, redisConnection } from "../api/bootstrap.js";
 import { classifyProviderError } from "../modules/messaging/application/error-classification.js";
 import type { DispatchJob } from "../modules/messaging/domain/types.js";
 import { createWhatsAppSendProcessor, type MessageOutcome } from "./whatsapp-send-processor.js";
-import { CAMPAIGN_DISPATCH_QUEUE } from "../adapters/queue/bullmq-dispatch-queue.js";
+import { BullMqDispatchQueue, CAMPAIGN_DISPATCH_QUEUE } from "../adapters/queue/bullmq-dispatch-queue.js";
 import { loadConfig } from "../platform/config.js";
 import { PrismaWebhookEventStore } from "../adapters/database/webhook-event-store.js";
 import { createWebhookProcessingWorker } from "./webhook-processing-worker.js";
 import { createWebhookStatusProcessor } from "./webhook-status-processor.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
+import { startPolling } from "./polling.js";
+import { PrismaAuditWriter } from "../adapters/database/audit-writer.js";
+import { PrismaCampaignStateStore } from "../adapters/database/campaign-state-store.js";
+import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
+import { CampaignService } from "../modules/campaigns/application/campaign-service.js";
+import { ScheduledCampaignRunner } from "../modules/campaigns/application/scheduled-campaigns.js";
+import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
+
+const SCHEDULE_POLL_INTERVAL_MS = 15_000;
 
 const config = loadConfig(process.env);
 const accessToken = config.whatsappAccessToken;
@@ -81,21 +90,26 @@ worker = new Worker<DispatchJob>(CAMPAIGN_DISPATCH_QUEUE, async (job, token) => 
 
   const campaign = await database.campaign.findUnique({ where: { id: data.campaignId }, select: { state: true } });
   if (!campaign) throw new Error(`Campaign ${data.campaignId} was not found.`);
-  if (campaign.state === "PAUSED" || campaign.state === "QUEUED") {
+  // SCHEDULED: paused while its recipients were being queued, then resumed.
+  if (campaign.state === "PAUSED" || campaign.state === "QUEUED" || campaign.state === "SCHEDULED") {
     await job.moveToDelayed(Date.now() + 5_000, token);
     throw new DelayedError();
   }
+
+  const isStopped = campaign.state === "CANCELLED" || campaign.state === "FAILED";
+  // Checked before the claim: a claimed recipient is not attempted again.
+  if (!isStopped && campaign.state !== "RUNNING") throw new Error(`Campaign is not running (current state: ${campaign.state}).`);
 
   if (!(await outcomes.claim(data))) {
     await completeCampaignIfSettled(database, data.campaignId);
     return;
   }
 
-  if (campaign.state === "CANCELLED") {
-    await outcomes.record({ idempotencyKey: data.idempotencyKey, status: "CANCELLED", errorReason: "Campaign was cancelled before this recipient was sent." }, data);
+  if (isStopped) {
+    const errorReason = campaign.state === "FAILED" ? "Campaign failed to start before this recipient was sent." : "Campaign was cancelled before this recipient was sent.";
+    await outcomes.record({ idempotencyKey: data.idempotencyKey, status: "CANCELLED", errorReason }, data);
     return;
   }
-  if (campaign.state !== "RUNNING") throw new Error(`Campaign is not running (current state: ${campaign.state}).`);
 
   const decision = await consent.check({
     organizationId: data.organizationId,
@@ -134,6 +148,25 @@ const webhookWorker = createWebhookProcessingWorker(
   createWebhookStatusProcessor(provider, database),
 );
 
+const audit = new PrismaAuditWriter(database);
+const dispatchQueue = new BullMqDispatchQueue(redisConnection(config.redisUrl));
+const scheduledCampaigns = new ScheduledCampaignRunner({
+  store: new PrismaCampaignStateStore(database),
+  campaigns: new CampaignService(campaignDispatchDependencies(
+    database,
+    dispatchQueue,
+    audit,
+    new TemplateCatalog(new PrismaTemplateRepository(database), audit),
+  )),
+  audit,
+  onError: (campaignId, error) => {
+    console.error(JSON.stringify({ event: "scheduled_campaign_start_interrupted", campaignId, message: error instanceof Error ? error.message : String(error) }));
+  },
+});
+const schedulePolling = startPolling(() => scheduledCampaigns.runDue(), SCHEDULE_POLL_INTERVAL_MS, (error) => {
+  console.error(JSON.stringify({ event: "campaign_schedule_poll_failed", message: error instanceof Error ? error.message : String(error) }));
+});
+
 worker.on("failed", (job, error) => {
   console.error(JSON.stringify({ event: "whatsapp_send_job_failed", jobId: job?.id, attemptsMade: job?.attemptsMade, failureClass: classifyProviderError(error), message: error.message }));
 });
@@ -151,7 +184,8 @@ let closing = false;
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
-  await Promise.all([worker.close(), webhookWorker.close()]);
+  await Promise.all([worker.close(), webhookWorker.close(), schedulePolling.close()]);
+  await dispatchQueue.close();
   await database.$disconnect();
 }
 process.once("SIGINT", () => void shutdown());

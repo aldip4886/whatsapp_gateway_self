@@ -1,5 +1,7 @@
 import type { ConsentPolicy } from "../../contacts/domain/types.js";
 import type {
+  CampaignForDispatch,
+  CampaignRecipientSnapshot,
   CampaignRepository,
   RecipientSnapshotRepository,
   ValidatedCampaign,
@@ -85,18 +87,11 @@ export class CampaignPreflight {
       }
     }
 
-    for (const recipient of recipients) {
-      const decision = await this.dependencies.consent.check({
-        organizationId: campaign.organizationId,
-        senderId: campaign.senderId,
-        recipientId: recipient.recipientId,
-      });
-      if (!decision.eligible) {
-        throw new CampaignPreflightError(
-          "CAMPAIGN_RECIPIENT_SUPPRESSED",
-          `Recipient ${recipient.recipientId} is not eligible: ${decision.reason}.`,
-        );
-      }
+    if (!(await this.hasEligibleRecipient(campaign, recipients))) {
+      throw new CampaignPreflightError(
+        "CAMPAIGN_RECIPIENT_SUPPRESSED",
+        "No recipient is eligible: every contact lacks consent or has opted out.",
+      );
     }
 
     return {
@@ -108,5 +103,21 @@ export class CampaignPreflight {
       message: campaign.message,
       recipients,
     };
+  }
+
+  /** Dispatch skips and counts ineligible recipients, so one opt-out must not block the others. */
+  private async hasEligibleRecipient(
+    campaign: CampaignForDispatch,
+    recipients: readonly CampaignRecipientSnapshot[],
+  ): Promise<boolean> {
+    for (const { recipientId } of recipients) {
+      const decision = await this.dependencies.consent.check({
+        organizationId: campaign.organizationId,
+        senderId: campaign.senderId,
+        recipientId,
+      });
+      if (decision.eligible) return true;
+    }
+    return false;
   }
 }

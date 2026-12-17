@@ -1,11 +1,12 @@
 import type { Server } from "node:http";
 import type { ConnectionOptions } from "bullmq";
-import { createDatabaseClient } from "../adapters/database/prisma-client.js";
+import { createDatabaseClient, type DatabaseClient } from "../adapters/database/prisma-client.js";
 import { PrismaApiKeyStore } from "../platform/auth/api-key-repository.js";
 import { ApiKeyAuthenticator } from "../platform/auth/api-key.js";
 import { RequestAuthenticatorChain } from "../platform/auth/request-authenticator.js";
 import { PrismaSessionStore } from "../platform/auth/session-repository.js";
 import { SessionAuthenticator } from "../platform/auth/session.js";
+import type { AuditWriter } from "../platform/audit.js";
 import { InMemoryRateLimiter } from "../platform/rate-limit.js";
 import { PrismaCampaignRepository } from "../adapters/database/campaign-repository.js";
 import { PrismaRecipientSnapshotRepository } from "../adapters/database/recipient-snapshot-repository.js";
@@ -13,7 +14,7 @@ import { PrismaConsentPolicy } from "../adapters/database/consent-policy.js";
 import { PrismaAuditWriter } from "../adapters/database/audit-writer.js";
 import { BullMqDispatchQueue } from "../adapters/queue/bullmq-dispatch-queue.js";
 import { PrismaContactRepository } from "../adapters/database/contact-repository.js";
-import { CampaignService } from "../modules/campaigns/application/campaign-service.js";
+import { CampaignService, type CampaignServiceDependencies } from "../modules/campaigns/application/campaign-service.js";
 import { ContactService } from "../modules/contacts/application/contact-service.js";
 import { createApiServer } from "./server.js";
 import { HealthChecks } from "../platform/health.js";
@@ -37,7 +38,7 @@ import { PrismaGroupRepository } from "../adapters/database/group-repository.js"
 import { SegmentService } from "../modules/contacts/application/segment-service.js";
 import { PrismaSegmentRepository } from "../adapters/database/segment-repository.js";
 import { PrismaTemplateRepository } from "../adapters/database/template-repository.js";
-import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
+import { TemplateCatalog, type TemplateDispatchValidator } from "../modules/templates/application/template-catalog.js";
 import { TemplateSynchronizer } from "../modules/templates/application/template-sync.js";
 import { SenderDirectory } from "../modules/whatsapp/application/sender-directory.js";
 import { AccountEventLog } from "../modules/whatsapp/application/account-event-log.js";
@@ -60,19 +61,15 @@ export function redisConnection(redisUrl: string): ConnectionOptions {
   };
 }
 
-export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string; templateProvider?: { accessToken: string; apiVersion: string; businessAccountId: string } }): Application {
-  if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
-  const database = createDatabaseClient();
-  const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
-  const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
+/** Campaign start wiring shared by the API (send now) and the worker (scheduled start). */
+export function campaignDispatchDependencies(
+  database: DatabaseClient,
+  queue: BullMqDispatchQueue,
+  audit: AuditWriter,
+  templates: TemplateDispatchValidator,
+): Pick<CampaignServiceDependencies, "preflight" | "dispatch" | "controls"> {
   const consent = new PrismaConsentPolicy(database);
-  const audit = new PrismaAuditWriter(database);
-  const templateRepository = new PrismaTemplateRepository(database);
-  const templates = new TemplateCatalog(templateRepository, audit);
-  const templateSync = options.templateProvider
-    ? new TemplateSynchronizer(new MetaTemplateSource(options.templateProvider), templateRepository, audit)
-    : undefined;
-  const campaignService = new CampaignService({
+  return {
     preflight: {
       campaigns: new PrismaCampaignRepository(database),
       recipients: new PrismaRecipientSnapshotRepository(database),
@@ -81,10 +78,29 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     },
     dispatch: {
       eligibility: { isSuppressed: async (input) => (await consent.check(input)).eligible === false },
-      queue: { enqueue: async (job) => { await queue.enqueue(job); } },
+      queue: {
+        enqueue: async (job) => { await queue.enqueue(job); },
+        isQueued: (idempotencyKey) => queue.isQueued(idempotencyKey),
+      },
       audit: { record: async (event) => audit.record({ organizationId: event.organizationId, type: event.type, payload: event }) },
     },
     controls: { store: new PrismaCampaignStateStore(database), audit },
+  };
+}
+
+export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string; templateProvider?: { accessToken: string; apiVersion: string; businessAccountId: string } }): Application {
+  if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
+  const database = createDatabaseClient();
+  const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
+  const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
+  const audit = new PrismaAuditWriter(database);
+  const templateRepository = new PrismaTemplateRepository(database);
+  const templates = new TemplateCatalog(templateRepository, audit);
+  const templateSync = options.templateProvider
+    ? new TemplateSynchronizer(new MetaTemplateSource(options.templateProvider), templateRepository, audit)
+    : undefined;
+  const campaignService = new CampaignService({
+    ...campaignDispatchDependencies(database, queue, audit, templates),
     authoring: {
       repository: new PrismaCampaignDraftRepository(database),
       audit,

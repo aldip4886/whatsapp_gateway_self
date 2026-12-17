@@ -242,11 +242,11 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
 
     const controlMatch = url.pathname.match(/^\/api\/v1\/campaigns\/([^/]+)\/(pause|resume|cancel)$/);
     if (request.method === "POST" && controlMatch) {
-      const targetState = controlMatch[2] === "pause"
-        ? "PAUSED"
-        : controlMatch[2] === "resume"
-          ? "RUNNING"
-          : "CANCELLED";
+      if (controlMatch[2] === "resume") {
+        const state = await dependencies.campaigns.resumeCampaign(context, controlMatch[1]!);
+        return json({ campaignId: controlMatch[1], state }, 200);
+      }
+      const targetState = controlMatch[2] === "pause" ? "PAUSED" : "CANCELLED";
       await dependencies.campaigns.transitionCampaign(context, controlMatch[1]!, targetState);
       return json({ campaignId: controlMatch[1], state: targetState }, 200);
     }
