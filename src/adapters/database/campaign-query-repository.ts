@@ -9,7 +9,7 @@ import type {
 import type { DatabaseClient } from "./prisma-client.js";
 
 const LIST_LIMIT = 100;
-const AUDIENCE_SOURCES: ReadonlySet<string> = new Set<CampaignAudienceSource>(["contacts", "tags", "groups", "segments"]);
+const AUDIENCE_SOURCES: ReadonlySet<string> = new Set<CampaignAudienceSource>(["contacts", "tags", "groups", "segments", "lists"]);
 
 const campaignSelect = {
   id: true,

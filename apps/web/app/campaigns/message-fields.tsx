@@ -7,12 +7,14 @@ import { TemplateVariableField } from "./template-variable-field.js";
 type Props = {
   form: CampaignForm;
   templates: readonly CatalogTemplate[];
+  /** Columns of the chosen participant list. */
+  columns: readonly string[];
   onChange: (form: CampaignForm) => void;
 };
 
 const templateKey = (template: { providerTemplateId: string; language: string }) => `${template.providerTemplateId}|${template.language}`;
 
-export function MessageFields({ form, templates, onChange }: Props) {
+export function MessageFields({ form, templates, columns, onChange }: Props) {
   const approved = templates.filter((template) => template.status === "APPROVED");
   const selectedKey = form.templateId ? templateKey({ providerTemplateId: form.templateId, language: form.templateLanguage }) : "";
 
@@ -56,7 +58,7 @@ export function MessageFields({ form, templates, onChange }: Props) {
             <p role="alert">Template {form.templateId} ({form.templateLanguage}) tidak lagi disetujui. Pilih template lain.</p>
           )}
           {orderedVariableKeys(form, templates).map((key) => (
-            <TemplateVariableField key={key} variableKey={key} value={form.variables[key] ?? ""} onChange={(value) => setVariable(key, value)} />
+            <TemplateVariableField key={key} variableKey={key} value={form.variables[key] ?? ""} columns={columns} onChange={(value) => setVariable(key, value)} />
           ))}
         </>
       )}

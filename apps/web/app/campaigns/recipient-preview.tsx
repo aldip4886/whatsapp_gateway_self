@@ -36,7 +36,8 @@ export function RecipientPreview({ form }: { form: CampaignForm }) {
       <div aria-live="polite">
         {current && <>
           <p>Contoh dari {current.recipientCount} penerima:</p>
-          {current.missingCount > 0 && <p><strong>{current.missingCount} kontak belum punya nama. Isi pengganti agar draft bisa disimpan.</strong></p>}
+          {current.missingCount > 0 && <p><strong>{current.missingCount} penerima belum punya isi untuk salah satu variabel. Isi pengganti agar draft bisa disimpan.</strong></p>}
+          {current.ineligibleCount > 0 && <p><strong>{current.ineligibleCount} penerima tidak akan dikirimi</strong> karena belum memberi persetujuan atau sudah berhenti berlangganan.</p>}
           {current.samples.map((sample, index) => (
             <figure key={index} style={{ margin: "0 0 8px", padding: 8, border: "1px solid #ccc" }}>
               <figcaption><small>{sample.name?.trim() || "Kontak tanpa nama"}</small></figcaption>

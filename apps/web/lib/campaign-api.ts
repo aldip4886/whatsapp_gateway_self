@@ -5,6 +5,7 @@ export type DraftSaveResult = { id: string; name: string; state: string; recipie
 export type RecipientPreview = {
   recipientCount: number;
   missingCount: number;
+  ineligibleCount: number;
   samples: Array<{ name: string | null; rendered: string }>;
 };
 

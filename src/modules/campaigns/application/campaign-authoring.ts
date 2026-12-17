@@ -1,6 +1,6 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
 import type { AuditWriter } from "../../../platform/audit.js";
-import { assertVariablesValid, fixedMessage, personalize, type CampaignMessage } from "../domain/personalization.js";
+import { assertVariablesValid, fixedMessage, listColumns, personalize, type CampaignMessage } from "../domain/personalization.js";
 import type { ApprovedTemplate } from "../../templates/domain/types.js";
 import { renderTemplatePreview } from "../../templates/application/template-preview.js";
 import type { TemplateDispatchValidator } from "../../templates/application/template-catalog.js";
@@ -10,6 +10,8 @@ export type CampaignAudienceInput = {
   tagIds?: readonly string[];
   groupIds?: readonly string[];
   segmentIds?: readonly string[];
+  /** One participant list. */
+  listIds?: readonly string[];
 };
 
 export type CampaignDraftInput = CampaignAudienceInput & {
@@ -24,6 +26,8 @@ export type RecipientPreview = {
   recipientCount: number;
   /** Contacts without a value or fallback; a draft is refused while this is above zero. */
   missingCount: number;
+  /** Contacts without consent or opted out; dispatch skips them. */
+  ineligibleCount: number;
   samples: ReadonlyArray<{ name: string | null; rendered: string }>;
 };
 
@@ -40,7 +44,8 @@ export type CampaignDraft = {
 export interface CampaignDraftRepository {
   createDraft(input: CampaignDraftInput & { organizationId: string; approvalThreshold: number }): Promise<CampaignDraft>;
   updateDraft?(campaignId: string, input: CampaignDraftInput & { organizationId: string; approvalThreshold: number }): Promise<CampaignDraft>;
-  listAudience?(input: CampaignAudienceInput & { organizationId: string }): Promise<ReadonlyArray<{ name: string | null }>>;
+  /** Contacts of an audience with the values personalization needs and their current consent. */
+  listAudience?(input: CampaignAudienceInput & { organizationId: string; senderId: string; columns: readonly string[] }): Promise<ReadonlyArray<{ name: string | null; values?: Readonly<Record<string, string>>; eligible: boolean }>>;
 }
 
 const NAMED_SAMPLES = 2;
@@ -95,12 +100,18 @@ export class CampaignAuthoringService {
     requirePermission(context, "campaign:write");
     requirePermission(context, "contact:read");
     if (!this.repository.listAudience) throw new Error("Campaign recipient preview is unavailable.");
+    if (!this.activeSenderId) throw new Error("An active WhatsApp sender is not configured.");
     if (input.message.kind !== "template") throw new Error("Recipient preview needs a template message.");
     const { body } = await this.validateTemplate(context, input.message);
     if (body === undefined) throw new Error("Template has no stored body to preview; synchronize it from the provider first.");
     validateAudience(input);
 
-    const contacts = await this.repository.listAudience({ ...input, organizationId: context.organizationId });
+    const contacts = await this.repository.listAudience({
+      ...input,
+      organizationId: context.organizationId,
+      senderId: this.activeSenderId,
+      columns: listColumns(input.message),
+    });
     const fixed = fixedMessage(input.message);
     const shared = fixed.kind === "template" ? fixed.variables : {};
     const samples = [
@@ -110,6 +121,7 @@ export class CampaignAuthoringService {
     return {
       recipientCount: contacts.length,
       missingCount: contacts.filter((contact) => personalize(input.message, contact).missing.length > 0).length,
+      ineligibleCount: contacts.filter(({ eligible }) => !eligible).length,
       samples: samples.map((contact) => ({
         name: contact.name,
         rendered: renderTemplatePreview(body, { ...shared, ...personalize(input.message, contact).variables }).rendered,
@@ -179,13 +191,19 @@ export class CampaignAuthoringService {
   }
 }
 
-function validateAudience(input: CampaignAudienceInput): void {
+function validateAudience(input: RecipientPreviewInput): void {
   const contactIds = input.contactIds ?? [];
   const tagIds = input.tagIds ?? [];
   const groupIds = input.groupIds ?? [];
   const segmentIds = input.segmentIds ?? [];
-  if ([contactIds, tagIds, groupIds, segmentIds].filter((ids) => ids.length > 0).length !== 1) {
-    throw new Error("Campaign audience must select contacts, tags, groups, or segments.");
+  const listIds = input.listIds ?? [];
+  if ([contactIds, tagIds, groupIds, segmentIds, listIds].filter((ids) => ids.length > 0).length !== 1) {
+    throw new Error("Campaign audience must select contacts, tags, groups, segments, or a participant list.");
+  }
+  if (listIds.length > 1) throw new Error("Campaign audience can use only one participant list.");
+  if (listIds.some((id) => !isUuid(id))) throw new Error("Participant list ID must be a UUID.");
+  if (listIds.length === 0 && listColumns(input.message).length > 0) {
+    throw new Error("Template variables from a column need a participant list as the audience.");
   }
   if (contactIds.length > 10_000) {
     throw new Error("Campaign audience must contain between 1 and 10,000 contacts.");

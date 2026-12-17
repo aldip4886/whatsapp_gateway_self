@@ -9,10 +9,11 @@ type Props = {
   onChange: (form: CampaignForm) => void;
 };
 
-const SOURCE_LABELS: Readonly<Record<AudienceSource, string>> = { tags: "Tag", groups: "Grup", segments: "Segment", contacts: "ID kontak" };
+const SOURCE_LABELS: Readonly<Record<AudienceSource, string>> = { tags: "Tag", groups: "Grup", segments: "Segment", lists: "Daftar peserta", contacts: "ID kontak" };
 
 export function AudiencePicker({ form, options, onChange }: Props) {
   function toggle(id: string, checked: boolean) {
+    if (form.audienceSource === "lists") { onChange({ ...form, audienceIds: [id] }); return; }
     const audienceIds = checked ? [...form.audienceIds, id] : form.audienceIds.filter((item) => item !== id);
     onChange({ ...form, audienceIds });
   }
@@ -39,7 +40,7 @@ export function AudiencePicker({ form, options, onChange }: Props) {
         <div style={{ display: "grid", gap: 4 }}>
           {options[form.audienceSource].map((item) => (
             <label key={item.id}>
-              <input type="checkbox" checked={form.audienceIds.includes(item.id)} onChange={(event) => toggle(item.id, event.target.checked)} />
+              <input type={form.audienceSource === "lists" ? "radio" : "checkbox"} name="audienceItem" checked={form.audienceIds.includes(item.id)} onChange={(event) => toggle(item.id, event.target.checked)} />
               {item.name}
             </label>
           ))}

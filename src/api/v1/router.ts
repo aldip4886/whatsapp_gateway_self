@@ -9,6 +9,8 @@ import type { AnalyticsFilter } from "../../modules/analytics/domain/types.js";
 import type { QueueOperations } from "../../platform/queue-operations.js";
 import type { ConsentService } from "../../modules/contacts/application/consent-service.js";
 import type { ContactImportService } from "../../modules/contacts/application/contact-import-service.js";
+import type { ParticipantListService } from "../../modules/contacts/application/participant-list-service.js";
+import type { ParticipantMapping } from "../../modules/contacts/domain/participant-list.js";
 import type { TagService } from "../../modules/contacts/application/tag-service.js";
 import type { GroupService } from "../../modules/contacts/application/group-service.js";
 import type { SegmentService } from "../../modules/contacts/application/segment-service.js";
@@ -38,6 +40,7 @@ export type ApiDependencies = {
   queueOperations?: QueueOperations;
   consent?: ConsentService;
   contactImports?: ContactImportService;
+  participantLists?: Pick<ParticipantListService, "preview" | "create" | "list" | "remove">;
   tags?: TagService;
   groups?: GroupService;
   segments?: SegmentService;
@@ -84,6 +87,29 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       }
       const preview = await dependencies.contactImports.preview(context, { name: body.fileName, content: decodeBase64(body.contentBase64) }, body.mapping);
       return json(preview, 201);
+    }
+
+    if (url.pathname === "/api/v1/participant-lists" && request.method === "GET" && dependencies.participantLists) {
+      return json(await dependencies.participantLists.list(context));
+    }
+    const isParticipantPreview = url.pathname === "/api/v1/participant-lists/preview";
+    if (request.method === "POST" && (isParticipantPreview || url.pathname === "/api/v1/participant-lists") && dependencies.participantLists) {
+      const body = await parseJson(request);
+      const mapping = participantMapping(body.mapping);
+      // A preview may leave the mapping out to have the columns recognized.
+      const isMappingAcceptable = mapping !== undefined || (isParticipantPreview && body.mapping === undefined);
+      if (typeof body.fileName !== "string" || typeof body.contentBase64 !== "string" || !isMappingAcceptable) {
+        return json({ error: "fileName, contentBase64, and mapping.phone are required" }, 400);
+      }
+      const file = { name: body.fileName, content: decodeBase64(body.contentBase64) };
+      if (isParticipantPreview) return json(await dependencies.participantLists.preview(context, file, mapping));
+      if (typeof body.name !== "string" || !mapping) return json({ error: "name is required" }, 400);
+      return json(await dependencies.participantLists.create(context, { name: body.name, file, mapping }), 201);
+    }
+    const participantListMatch = url.pathname.match(/^\/api\/v1\/participant-lists\/([^/]+)$/);
+    if (request.method === "DELETE" && participantListMatch && dependencies.participantLists) {
+      await dependencies.participantLists.remove(context, participantListMatch[1]!);
+      return new Response(null, { status: 204 });
     }
 
     const importCommitMatch = url.pathname.match(/^\/api\/v1\/contacts\/import\/previews\/([^/]+)\/commit$/);
@@ -223,7 +249,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const audience = campaignAudience(body);
       const message = campaignMessage(body.message);
       if (!audience || message?.kind !== "template") {
-        return json({ error: "a template message and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
+        return json({ error: "a template message and exactly one of contactIds, tagIds, groupIds, segmentIds, or listIds with string IDs are required" }, 400);
       }
       return json(await dependencies.campaigns.previewRecipients(context, { ...audience, message }));
     }
@@ -266,7 +292,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const body = await parseJson(request);
       const audience = campaignAudience(body);
       if (typeof body.name !== "string" || typeof body.senderId !== "string" || !audience) {
-        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, segmentIds, or listIds with string IDs are required" }, 400);
       }
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
@@ -291,7 +317,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const body = await parseJson(request);
       const audience = campaignAudience(body);
       if (typeof body.name !== "string" || typeof body.senderId !== "string" || !audience) {
-        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, or segmentIds with string IDs are required" }, 400);
+        return json({ error: "name, senderId, and exactly one of contactIds, tagIds, groupIds, segmentIds, or listIds with string IDs are required" }, 400);
       }
       const message = campaignMessage(body.message);
       if (!message) return json({ error: "message must be text, template, or supported media" }, 400);
@@ -366,7 +392,14 @@ function isSegmentFieldRuleShape(value: unknown): value is SegmentFieldRule {
   return typeof rule.field === "string" && typeof rule.operator === "string" && typeof rule.value === "string";
 }
 
-const AUDIENCE_KEYS = ["contactIds", "tagIds", "groupIds", "segmentIds"] as const;
+function participantMapping(value: unknown): ParticipantMapping | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { phone, name, consent } = value as Record<string, unknown>;
+  if (typeof phone !== "string" || ![name, consent].every((column) => column === undefined || typeof column === "string")) return undefined;
+  return { phone, ...(typeof name === "string" ? { name } : {}), ...(typeof consent === "string" ? { consent } : {}) };
+}
+
+const AUDIENCE_KEYS = ["contactIds", "tagIds", "groupIds", "segmentIds", "listIds"] as const;
 
 /** The single audience selection in a request body, or undefined when it is missing, ambiguous, or malformed. */
 function campaignAudience(body: Record<string, unknown>): CampaignAudienceInput | undefined {
@@ -378,8 +411,8 @@ function campaignAudience(body: Record<string, unknown>): CampaignAudienceInput 
 function isTemplateVariable(value: unknown): value is TemplateVariable {
   if (typeof value === "string") return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { field, fallback } = value as Record<string, unknown>;
-  return field === "name" && (fallback === undefined || typeof fallback === "string");
+  const { field, column, fallback } = value as Record<string, unknown>;
+  return (field === "name" || (field === "column" && typeof column === "string")) && (fallback === undefined || typeof fallback === "string");
 }
 
 function campaignMessage(value: unknown): CampaignMessage | undefined {

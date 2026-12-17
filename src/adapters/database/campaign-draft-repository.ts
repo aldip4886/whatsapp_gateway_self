@@ -1,8 +1,9 @@
 import type { CampaignAudienceInput, CampaignDraftRepository } from "../../modules/campaigns/application/campaign-authoring.js";
+import { latestConsentByContact } from "./consent-policy.js";
 import type { DatabaseClient } from "./prisma-client.js";
 import type { Prisma } from "@prisma/client";
 import type { SegmentFieldRule } from "../../modules/contacts/domain/segment.js";
-import { personalize, type CampaignMessage } from "../../modules/campaigns/domain/personalization.js";
+import { listColumns, personalize, type CampaignMessage } from "../../modules/campaigns/domain/personalization.js";
 import type { CampaignAudience } from "../../modules/campaigns/domain/types.js";
 
 export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
@@ -10,7 +11,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
 
   async createDraft(input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
     return this.database.$transaction(async (transaction) => {
-      const contacts = await contactsForAudience(transaction, input);
+      const contacts = await contactsForAudience(transaction, input, listColumns(input.message));
 
       const campaign = await transaction.campaign.create({
         data: {
@@ -31,8 +32,10 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
     });
   }
 
-  listAudience(input: CampaignAudienceInput & { organizationId: string }) {
-    return this.database.$transaction((transaction) => contactsForAudience(transaction, input));
+  async listAudience(input: CampaignAudienceInput & { organizationId: string; senderId: string; columns: readonly string[] }) {
+    const contacts = await this.database.$transaction((transaction) => contactsForAudience(transaction, input, input.columns));
+    const consents = await latestConsentByContact(this.database, { organizationId: input.organizationId, senderId: input.senderId, contactIds: contacts.map(({ id }) => id) });
+    return contacts.map(({ id, name, values }) => ({ name, ...(values ? { values } : {}), eligible: consents.get(id) === "OPTED_IN" }));
   }
 
   async updateDraft(campaignId: string, input: Parameters<CampaignDraftRepository["createDraft"]>[0]) {
@@ -40,7 +43,7 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
       const existing = await transaction.campaign.findFirst({ where: { id: campaignId, organizationId: input.organizationId }, select: { id: true, state: true } });
       if (!existing) throw new Error("Campaign was not found in the authorized organization.");
       if (existing.state !== "DRAFT") throw new Error("Only DRAFT campaigns can be edited.");
-      const contacts = await contactsForAudience(transaction, input);
+      const contacts = await contactsForAudience(transaction, input, listColumns(input.message));
       const campaign = await transaction.campaign.update({
         where: { id: campaignId },
         data: {
@@ -60,12 +63,14 @@ export class PrismaCampaignDraftRepository implements CampaignDraftRepository {
   }
 }
 
+type AudienceContact = { id: string; phoneE164: string; name: string | null; values?: Readonly<Record<string, string>> };
+
 /** Freezes each contact's template values so later contact edits and retries cannot change them. */
-function recipientsFor(message: CampaignMessage, contacts: ReadonlyArray<{ id: string; phoneE164: string; name: string | null }>) {
+function recipientsFor(message: CampaignMessage, contacts: readonly AudienceContact[]) {
   const personalized = contacts.map((contact) => ({ contact, ...personalize(message, contact) }));
   const incomplete = personalized.filter(({ missing }) => missing.length > 0);
   if (incomplete.length > 0) {
-    throw new Error(`${incomplete.length} of ${contacts.length} contacts have no name; add a fallback for template variable ${incomplete[0]!.missing.join(", ")}.`);
+    throw new Error(`${incomplete.length} of ${contacts.length} contacts have no value for template variable ${[...new Set(incomplete.flatMap(({ missing }) => missing))].join(", ")}; add a fallback.`);
   }
   return personalized.map(({ contact, variables }) => ({
     recipientId: contact.id,
@@ -79,14 +84,18 @@ function audienceOf(input: Parameters<CampaignDraftRepository["createDraft"]>[0]
   if (input.tagIds && input.tagIds.length > 0) return { source: "tags", ids: [...input.tagIds] };
   if (input.groupIds && input.groupIds.length > 0) return { source: "groups", ids: [...input.groupIds] };
   if (input.segmentIds && input.segmentIds.length > 0) return { source: "segments", ids: [...input.segmentIds] };
+  if (input.listIds && input.listIds.length > 0) return { source: "lists", ids: [...input.listIds] };
   return { source: "contacts", ids: [...(input.contactIds ?? [])] };
 }
 
 async function contactsForAudience(
   transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
   input: CampaignAudienceInput & { organizationId: string },
-) {
-  const contacts = input.tagIds && input.tagIds.length > 0
+  columns: readonly string[],
+): Promise<readonly AudienceContact[]> {
+  const contacts: readonly AudienceContact[] = input.listIds && input.listIds.length > 0
+    ? await contactsForList(transaction, input.organizationId, input.listIds[0]!, columns)
+    : input.tagIds && input.tagIds.length > 0
     ? await contactsForTags(transaction, input.organizationId, input.tagIds)
     : input.groupIds && input.groupIds.length > 0
       ? await contactsForGroups(transaction, input.organizationId, input.groupIds)
@@ -95,6 +104,29 @@ async function contactsForAudience(
         : await contactsForIds(transaction, input.organizationId, input.contactIds ?? []);
   if (contacts.length === 0 || contacts.length > 10_000) throw new Error("Campaign audience must resolve between 1 and 10,000 contacts.");
   return contacts;
+}
+
+/** The list's own name wins over the contact's, which another upload may have set. */
+async function contactsForList(
+  transaction: Parameters<Parameters<DatabaseClient["$transaction"]>[0]>[0],
+  organizationId: string,
+  listId: string,
+  columns: readonly string[],
+): Promise<readonly AudienceContact[]> {
+  const list = await transaction.participantList.findFirst({
+    where: { id: listId, organizationId },
+    select: {
+      columns: true,
+      entries: {
+        where: { contact: { organizationId, deletedAt: null } },
+        select: { name: true, values: true, contact: { select: { id: true, phoneE164: true, name: true } } },
+      },
+    },
+  });
+  if (!list) throw new Error("Participant list was not found in the authorized organization.");
+  const unknown = columns.filter((column) => !list.columns.includes(column));
+  if (unknown.length > 0) throw new Error(`The participant list has no column ${unknown.join(", ")}.`);
+  return list.entries.map(({ name, values, contact }) => ({ ...contact, name: name ?? contact.name, values: values as Record<string, string> }));
 }
 
 async function contactsForSegments(

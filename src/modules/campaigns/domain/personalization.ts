@@ -2,7 +2,10 @@ import type { OutboundMessage } from "../../messaging/domain/types.js";
 import { variableSlot } from "../../templates/domain/template-variables.js";
 
 /** Filled from each contact when the recipient snapshot is created. */
-export type ContactFieldVariable = { field: "name"; fallback?: string };
+export type ContactFieldVariable =
+  | { field: "name"; fallback?: string }
+  /** A column of the participant list used as the audience. */
+  | { field: "column"; column: string; fallback?: string };
 
 export type TemplateVariable = string | ContactFieldVariable;
 
@@ -13,7 +16,11 @@ export type CampaignMessage =
   | Exclude<OutboundMessage, OutboundTemplate>
   | (Omit<OutboundTemplate, "variables"> & { variables: Readonly<Record<string, TemplateVariable>> });
 
-export type PersonalizationSource = { name?: string | null | undefined };
+export type PersonalizationSource = {
+  name?: string | null | undefined;
+  /** Column values from a participant list. */
+  values?: Readonly<Record<string, string>>;
+};
 
 export type PersonalizedVariables = {
   /** Resolved values of the contact-field variables only. */
@@ -36,6 +43,16 @@ export function contactFieldKeys(message: CampaignMessage): readonly string[] {
   return contactFieldEntries(message).map(([key]) => key);
 }
 
+/** Participant list columns the message uses. */
+export function listColumns(message: CampaignMessage): readonly string[] {
+  return [...new Set(contactFieldEntries(message).flatMap(([, variable]) => variable.field === "column" ? [variable.column] : []))];
+}
+
+function sourceValue(variable: ContactFieldVariable, contact: PersonalizationSource): string | null | undefined {
+  if (variable.field === "name") return contact.name;
+  return contact.values && Object.hasOwn(contact.values, variable.column) ? contact.values[variable.column] : undefined;
+}
+
 export function assertVariablesValid(message: CampaignMessage): void {
   for (const [key, variable] of contactFieldEntries(message)) {
     const { component } = variableSlot(key);
@@ -47,7 +64,7 @@ export function assertVariablesValid(message: CampaignMessage): void {
 }
 
 export function personalize(message: CampaignMessage, contact: PersonalizationSource): PersonalizedVariables {
-  const resolved = contactFieldEntries(message).map(([key, variable]) => [key, tidy(contact[variable.field]) || tidy(variable.fallback)] as const);
+  const resolved = contactFieldEntries(message).map(([key, variable]) => [key, tidy(sourceValue(variable, contact)) || tidy(variable.fallback)] as const);
   return {
     variables: Object.fromEntries(resolved.filter(([, value]) => value)),
     missing: resolved.filter(([, value]) => !value).map(([key]) => key),

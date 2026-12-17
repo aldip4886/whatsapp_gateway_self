@@ -1,19 +1,19 @@
 import type { CatalogTemplate } from "./template-catalog-api.js";
 
-export type AudienceSource = "contacts" | "tags" | "groups" | "segments";
+export type AudienceSource = "contacts" | "tags" | "groups" | "segments" | "lists";
 export type MessageKind = "text" | "template" | "media";
 export type MediaType = "image" | "document" | "video";
 
 /** Filled from each recipient's contact data when the draft is saved. */
-export type ContactNameVariable = { field: "name"; fallback?: string };
-export type TemplateVariable = string | ContactNameVariable;
+export type ContactVariable = { field: "name"; fallback?: string } | { field: "column"; column: string; fallback?: string };
+export type TemplateVariable = string | ContactVariable;
 
 export type CampaignMessagePayload =
   | { kind: "text"; body: string }
   | { kind: "template"; templateId: string; language: string; variables: Record<string, TemplateVariable> }
   | { kind: "media"; mediaType: MediaType; url: string; caption?: string; fileName?: string };
 
-export type AudiencePayload = { contactIds: string[] } | { tagIds: string[] } | { groupIds: string[] } | { segmentIds: string[] };
+export type AudiencePayload = { contactIds: string[] } | { tagIds: string[] } | { groupIds: string[] } | { segmentIds: string[] } | { listIds: string[] };
 
 export type CampaignDraftPayload = {
   name: string;
@@ -51,7 +51,7 @@ export type CampaignForm = {
   caption: string;
   fileName: string;
   audienceSource: AudienceSource;
-  /** Selected tag, group, or segment IDs. */
+  /** Selected tag, group, or segment IDs, or the one participant list. */
   audienceIds: string[];
   /** Contact IDs, separated by commas, spaces, or new lines. */
   contactIdsText: string;
@@ -125,7 +125,8 @@ export function acceptsContactName(key: string): boolean {
 function variablePayload(value: TemplateVariable): TemplateVariable {
   if (typeof value === "string") return value;
   const fallback = value.fallback?.trim();
-  return { field: value.field, ...(fallback ? { fallback } : {}) };
+  const { fallback: _blank, ...source } = value;
+  return fallback ? { ...source, fallback } : source;
 }
 
 function isHttpsUrl(value: string): boolean {
@@ -169,6 +170,7 @@ function audienceFromForm(form: CampaignForm): FormResult<AudiencePayload> {
     case "tags": return { ok: true, payload: { tagIds: unique } };
     case "groups": return { ok: true, payload: { groupIds: unique } };
     case "segments": return { ok: true, payload: { segmentIds: unique } };
+    case "lists": return { ok: true, payload: { listIds: unique } };
   }
 }
 

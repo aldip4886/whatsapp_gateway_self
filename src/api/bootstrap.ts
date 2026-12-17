@@ -31,6 +31,8 @@ import { PrismaConsentRepository } from "../adapters/database/consent-repository
 import { ConsentService } from "../modules/contacts/application/consent-service.js";
 import { PrismaContactImportRepository } from "../adapters/database/contact-import-repository.js";
 import { ContactImportService } from "../modules/contacts/application/contact-import-service.js";
+import { PrismaParticipantListRepository } from "../adapters/database/participant-list-repository.js";
+import { ParticipantListService } from "../modules/contacts/application/participant-list-service.js";
 import { TagService } from "../modules/contacts/application/tag-service.js";
 import { PrismaTagRepository } from "../adapters/database/tag-repository.js";
 import { GroupService } from "../modules/contacts/application/group-service.js";
@@ -135,6 +137,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     queueOperations: new QueueOperations([queue, webhookQueue]),
     consent: consentService,
     contactImports: contactImportService,
+    participantLists: new ParticipantListService(new PrismaParticipantListRepository(database), audit, options.activeSenderId),
     templates,
     ...(templateSync ? { templateSync } : {}),
     campaignQueries: new CampaignQueryService(new PrismaCampaignQueryRepository(database)),

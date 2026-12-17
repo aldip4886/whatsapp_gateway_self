@@ -15,7 +15,8 @@ export type CampaignForDispatch = {
 
 export const CAMPAIGN_STATES: readonly CampaignState[] = ["DRAFT", "SCHEDULED", "QUEUED", "RUNNING", "PAUSED", "CANCELLED", "COMPLETED", "FAILED"];
 
-export type CampaignAudienceSource = "contacts" | "tags" | "groups" | "segments";
+/** `lists` holds exactly one participant list. */
+export type CampaignAudienceSource = "contacts" | "tags" | "groups" | "segments" | "lists";
 
 export type CampaignAudience = {
   source: CampaignAudienceSource;

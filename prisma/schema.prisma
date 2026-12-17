@@ -258,6 +258,7 @@ model Contact {
   consents    Consent[]
   tags        ContactTag[]
   groups      ContactGroupMember[]
+  participations ParticipantListEntry[]
 
   @@unique([organizationId, phoneE164])
   @@index([organizationId, deletedAt, createdAt])
@@ -361,6 +362,32 @@ model ContactSegmentField {
   segment   ContactSegment       @relation(fields: [segmentId], references: [id], onDelete: Cascade)
 
   @@unique([segmentId, field, operator, value])
+}
+
+/// An uploaded list of training participants that campaigns can use as an audience.
+model ParticipantList {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  /// Columns that template variables can use, in file order.
+  columns        String[]
+  createdAt      DateTime @default(now())
+  entries        ParticipantListEntry[]
+
+  @@index([organizationId, createdAt])
+}
+
+/// Values belong to the list, not the contact: one person can attend several trainings.
+model ParticipantListEntry {
+  participantListId String          @db.Uuid
+  contactId         String          @db.Uuid
+  name              String?
+  values            Json
+  list              ParticipantList @relation(fields: [participantListId], references: [id], onDelete: Cascade)
+  contact           Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([participantListId, contactId])
+  @@index([contactId])
 }
 
 model ContactImport {
