@@ -100,6 +100,12 @@ need operator review if no status webhook arrives.
 - For manual recovery, replay only persisted events that have not completed processing.
 - Check structured `webhook_event_ignored` records for valid deliveries that contain no recognized status updates; malformed status records are safely ignored and logged without retrying indefinitely.
 
+## Conversations and retention
+
+- `webhook_message_unmatched` means a customer message was not stored: `unknown_sender` is a phone number the gateway does not have, `unidentified` a message without a number, user ID or reply context.
+- `Storing a conversation message failed (...)` names only the error type, because a database error can quote the message. The webhook is retried.
+- The worker deletes message content older than `MESSAGE_RETENTION_DAYS` (default 365) at start and every hour, and logs the counts as `message_retention_applied`. This includes raw webhook payloads, so an older webhook can no longer be replayed. Backups are not covered; expire them by the same policy.
+
 ## Recovery
 
 - Stop dispatch workers before database restoration or queue replay.
