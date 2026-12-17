@@ -17,7 +17,8 @@
 - Template route: `PUT /api/v1/templates/:providerTemplateId`; it requires `template:write`, writes a `TemplateChange` history row, and records `template.catalog.updated`.
 - Campaign drafts accept text, catalog-validated templates, and HTTPS image/document/video media. The Meta adapter maps only normalized fields.
 - `PATCH /api/v1/campaigns/:id` edits only an authorized `DRAFT` campaign. It revalidates the full message and audience, atomically replaces recipients, clears prior approval, and audits the new snapshot.
-- `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. Delayed job execution remains in issue #6.
+- `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. The worker checks every 15 seconds and starts due campaigns (issue #13): one worker claims each campaign, a start interrupted for 5 minutes is finished by the next check, and a failed preflight sets `FAILED` with `failureReason`.
+- Preflight needs at least one eligible recipient; dispatch skips and counts the others. Resuming a campaign that was paused before its start finished returns it to `SCHEDULED`, and it starts at once if its time has passed.
 - `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
 - `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, `groupIds`, or `segmentIds`; each audience resolves active organization contacts before snapshot persistence.
 - `POST /api/v1/segments` stores an audited, organization-scoped tag/group rule with `ANY` or `ALL` semantics. Campaign drafts also accept `segmentIds`; each saved segment resolves active organization contacts before snapshot persistence.
@@ -45,6 +46,7 @@
 - `npm run db:generate`
 - `npm run typecheck`
 - `npm test`
+- Optional PostgreSQL tests: create and migrate a disposable database, then run `npm test` with `TEST_DATABASE_URL` set. The tests delete its campaigns.
 - `docker compose config --quiet` with temporary ignored `.env` copied from `.env.example`.
 
 ## Deployment notes
@@ -58,6 +60,7 @@
 - Apply migrations `0014_contact_segment_fields`, `0015_template_language_key`, `0016_template_body`, `0017_template_parameter_format`, and `0018_campaign_audience` through the coordinated deployment process. Neither was applied to a live database in development (Docker unavailable); verify them in staging first.
 - Apply migration `0019_align_id_defaults` (drops ID defaults the schema no longer declares); `npm run db:drift` must exit 0 afterwards.
 - Apply migration `0020_whatsapp_account_events` through the coordinated deployment process; not yet applied to a live database (Docker was off), so run `npm run db:migrate` and `npm run db:drift` locally first.
+- Apply migration `0021_campaign_failure_reason` through the coordinated deployment process. Before the first worker start with this version, check for old `SCHEDULED` campaigns: overdue ones are sent immediately.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work

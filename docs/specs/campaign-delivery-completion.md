@@ -34,7 +34,7 @@ Resolve variables per recipient and freeze them with the recipient snapshot, sta
 - Values are resolved when the recipient snapshot is created and stored with it. Retries and later contact edits never change what a recipient receives.
 - A contact field without a value and without a fallback blocks the draft and names the number of affected contacts.
 - The worker starts due campaigns. The claim is a conditional state change, so several workers or a restart cannot start one campaign twice. A campaign overdue because the worker was down starts when it returns.
-- Starting a due campaign runs the same preflight as a manual dispatch. A failure moves the campaign to `FAILED` with a visible reason and an audit event; this requires adding `SCHEDULED -> FAILED`.
+- Starting a due campaign runs the same preflight as a manual dispatch. A failure moves the campaign to `FAILED` with a visible reason and an audit event. The campaign passes through `QUEUED` first, so no new failure transition is needed.
 - Suppressed recipients are skipped and counted during dispatch, not treated as a campaign-level failure. A campaign with no eligible recipients still cannot start.
 - A campaign paused while `SCHEDULED` returns to `SCHEDULED` on resume. It must not become `RUNNING` without queued jobs.
 - Times are stored in UTC and entered and shown in the user's local time zone with the zone named.
