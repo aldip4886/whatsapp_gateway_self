@@ -7,6 +7,12 @@ function dateFilter(from: Date | undefined, to: Date | undefined) {
   return { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
 }
 
+/** Zero until a start has finished; the queued count is stored at that moment. */
+function skippedAtStart(campaign: { state: string; queuedRecipientCount: number; _count: { recipients: number } }, outcomeCount: number): number {
+  const everyoneSkipped = campaign.state === "COMPLETED" && campaign.queuedRecipientCount === 0 && outcomeCount === 0;
+  return campaign.queuedRecipientCount > 0 || everyoneSkipped ? Math.max(0, campaign._count.recipients - campaign.queuedRecipientCount) : 0;
+}
+
 export class PrismaCampaignAnalyticsRepository implements CampaignAnalyticsRepository {
   constructor(private readonly database: DatabaseClient) {}
 
@@ -58,7 +64,7 @@ export class PrismaCampaignAnalyticsRepository implements CampaignAnalyticsRepos
     };
     const campaigns = await this.database.campaign.findMany({
       where: campaignWhere,
-      select: { id: true, name: true, createdAt: true, _count: { select: { recipients: true } } },
+      select: { id: true, name: true, createdAt: true, state: true, queuedRecipientCount: true, _count: { select: { recipients: true } } },
       orderBy: { createdAt: "desc" },
     });
 
@@ -77,11 +83,14 @@ export class PrismaCampaignAnalyticsRepository implements CampaignAnalyticsRepos
 
     return campaigns.map((campaign) => {
         const campaignReplies = repliesByCampaign.get(campaign.id) ?? [];
+        const campaignOutcomes = outcomesByCampaign.get(campaign.id) ?? [];
         return {
           campaignId: campaign.id,
           campaignName: campaign.name,
           audienceRecipientCount: campaign._count.recipients,
-          outcomes: outcomesByCampaign.get(campaign.id) ?? [],
+          outcomes: campaignOutcomes,
+          skippedAtStart: skippedAtStart(campaign, campaignOutcomes.length),
+          isCancelled: campaign.state === "CANCELLED",
           replyCount: campaignReplies.length,
           replyingRecipientCount: new Set(campaignReplies.map(({ recipientSnapshotId }) => recipientSnapshotId)).size,
         };

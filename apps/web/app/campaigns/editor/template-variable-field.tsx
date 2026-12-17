@@ -1,6 +1,6 @@
 "use client";
 
-import { acceptsContactName, describeVariableKey, type TemplateVariable } from "../../lib/campaign-form.js";
+import { acceptsContactName, describeVariableKey, type TemplateVariable } from "../../../lib/campaign-form.js";
 
 type Props = {
   variableKey: string;

@@ -1,7 +1,7 @@
 "use client";
 
-import { orderedVariableKeys, withTemplate, type CampaignForm, type MediaType, type MessageKind, type TemplateVariable } from "../../lib/campaign-form.js";
-import type { CatalogTemplate } from "../../lib/template-catalog-api.js";
+import { orderedVariableKeys, withTemplate, type CampaignForm, type MediaType, type MessageKind, type TemplateVariable } from "../../../lib/campaign-form.js";
+import type { CatalogTemplate } from "../../../lib/template-catalog-api.js";
 import { TemplateVariableField } from "./template-variable-field.js";
 
 type Props = {

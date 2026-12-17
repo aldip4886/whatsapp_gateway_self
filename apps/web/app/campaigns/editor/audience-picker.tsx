@@ -1,7 +1,7 @@
 "use client";
 
-import type { NamedItem } from "../../lib/audience-api.js";
-import type { AudienceSource, CampaignForm } from "../../lib/campaign-form.js";
+import type { NamedItem } from "../../../lib/audience-api.js";
+import type { AudienceSource, CampaignForm } from "../../../lib/campaign-form.js";
 
 type Props = {
   form: CampaignForm;

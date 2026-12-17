@@ -64,7 +64,7 @@ export class CampaignControls {
   }
 
   /**
-   * A scheduled campaign paused before its start finished goes back to
+   * A campaign paused before its start finished goes back to
    * SCHEDULED, because RUNNING without queued recipients would never complete.
    */
   async resumeAuthorized(context: AuthorizationContext, campaignId: string): Promise<CampaignState> {

@@ -32,6 +32,7 @@ export type CampaignDetailView = {
   recipientCount: number;
   updatedAt: string;
   scheduledAt?: string;
+  failureReason?: string;
   senderId: string;
   approvalThreshold: number;
   message: CampaignMessagePayload & { parameterFormat?: string };

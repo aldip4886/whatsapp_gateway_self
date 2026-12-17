@@ -80,7 +80,7 @@ export default function ParticipantsPage() {
       setPreview(null);
       if (fileInput.current) fileInput.current.value = "";
       await loadLists();
-      setStatus(`Daftar "${saved.name}" tersimpan: ${saved.participantCount} peserta, ${saved.consentsRecorded} persetujuan baru dicatat. Pilih daftar ini sebagai audiens di halaman Draft campaign.`);
+      setStatus(`Daftar "${saved.name}" tersimpan: ${saved.participantCount} peserta, ${saved.consentsRecorded} persetujuan baru dicatat. Pilih daftar ini sebagai audiens saat membuat draft campaign.`);
     }, "Daftar peserta gagal disimpan.");
   }
 

@@ -23,6 +23,9 @@ export type CampaignAnalyticsData = {
   outcomes: readonly CampaignOutcomeForAnalytics[];
   replyCount: number;
   replyingRecipientCount: number;
+  /** Recipients without consent that were left out when the campaign started. */
+  skippedAtStart: number;
+  isCancelled: boolean;
 };
 
 export type CampaignMetrics = {
@@ -32,7 +35,15 @@ export type CampaignMetrics = {
   sent: number;
   delivered: number;
   read: number;
+  /** Failed sends, excluding recipients skipped for lack of consent. */
   failed: number;
+  /** Not sent because the recipient has no consent or opted out. */
+  suppressed: number;
+  cancelled: number;
+  /** Not sent yet, or the provider result is still unknown. */
+  pending: number;
+  /** The most frequent reasons first, at most ten. */
+  failureReasons: ReadonlyArray<{ reason: string; count: number }>;
   replies: number;
   deliveryRate: number;
   readRate: number;

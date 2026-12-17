@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { previewRecipients, type RecipientPreview as Preview } from "../../lib/campaign-api.js";
-import { recipientPreviewFromForm, type CampaignForm } from "../../lib/campaign-form.js";
+import { previewRecipients, type RecipientPreview as Preview } from "../../../lib/campaign-api.js";
+import { recipientPreviewFromForm, type CampaignForm } from "../../../lib/campaign-form.js";
 
 /** Shows the template as a few recipients of the chosen audience would receive it. */
 export function RecipientPreview({ form }: { form: CampaignForm }) {

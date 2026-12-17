@@ -1,8 +1,23 @@
 import { requirePermission, type AuthorizationContext } from "../../../platform/auth/rbac.js";
-import type { AnalyticsFilter, CampaignAnalyticsRepository, CampaignMetrics } from "../domain/types.js";
+import type { AnalyticsFilter, CampaignAnalyticsRepository, CampaignMetrics, CampaignOutcomeForAnalytics } from "../domain/types.js";
 
 function percentage(numerator: number, denominator: number): number {
   return denominator === 0 ? 0 : Math.round((numerator / denominator) * 10_000) / 100;
+}
+
+const MAX_FAILURE_REASONS = 10;
+
+function isSuppressed(outcome: CampaignOutcomeForAnalytics): boolean {
+  return outcome.status === "FAILED" && outcome.failureClass === "POLICY_CONSENT";
+}
+
+function countReasons(failures: readonly CampaignOutcomeForAnalytics[]): CampaignMetrics["failureReasons"] {
+  const counts = new Map<string, number>();
+  for (const { errorReason } of failures) {
+    const reason = errorReason ?? "Unknown reason";
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  return [...counts].map(([reason, count]) => ({ reason, count })).sort((left, right) => right.count - left.count).slice(0, MAX_FAILURE_REASONS);
 }
 
 function csvCell(value: string | number | Date | null): string {
@@ -45,13 +60,18 @@ export class CampaignAnalyticsService {
     this.validateFilter(filter);
     const campaigns = await this.repository.report(context.organizationId, filter);
     return campaigns.map((campaign) => {
-      const recipientCount = filter.from || filter.to
+      const hasPeriod = filter.from !== undefined || filter.to !== undefined;
+      const recipientCount = hasPeriod
         ? new Set(campaign.outcomes.map((outcome) => outcome.recipientSnapshotId)).size
         : campaign.audienceRecipientCount;
       const sent = campaign.outcomes.filter((outcome) => ["SENT", "DELIVERED", "READ"].includes(outcome.status)).length;
       const delivered = campaign.outcomes.filter((outcome) => ["DELIVERED", "READ"].includes(outcome.status)).length;
       const read = campaign.outcomes.filter((outcome) => outcome.status === "READ").length;
-      const failed = campaign.outcomes.filter((outcome) => outcome.status === "FAILED").length;
+      const failures = campaign.outcomes.filter((outcome) => outcome.status === "FAILED" && !isSuppressed(outcome));
+      const suppressed = campaign.outcomes.filter(isSuppressed).length + (hasPeriod ? 0 : campaign.skippedAtStart);
+      // Once a campaign is cancelled, recipients without an outcome will never be sent.
+      const unreached = campaign.isCancelled && !hasPeriod ? Math.max(0, recipientCount - campaign.outcomes.length - campaign.skippedAtStart) : 0;
+      const cancelled = campaign.outcomes.filter((outcome) => outcome.status === "CANCELLED").length + unreached;
       return {
         campaignId: campaign.campaignId,
         campaignName: campaign.campaignName,
@@ -59,7 +79,11 @@ export class CampaignAnalyticsService {
         sent,
         delivered,
         read,
-        failed,
+        failed: failures.length,
+        suppressed,
+        cancelled,
+        pending: Math.max(0, recipientCount - sent - failures.length - suppressed - cancelled),
+        failureReasons: countReasons(failures),
         replies: campaign.replyCount,
         deliveryRate: percentage(delivered, sent),
         readRate: percentage(read, delivered),

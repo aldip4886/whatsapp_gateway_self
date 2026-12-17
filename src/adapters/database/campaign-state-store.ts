@@ -19,7 +19,8 @@ export class PrismaCampaignStateStore implements CampaignStateStore, ScheduledCa
   async transition(campaignId: string, from: CampaignState, to: CampaignState): Promise<void> {
     const result = await this.database.campaign.updateMany({
       where: { id: campaignId, state: from },
-      data: { state: to },
+      // Only "send now" queues through here. Its start time lets the scheduler finish an interrupted start.
+      data: { state: to, ...(to === "QUEUED" ? { scheduledAt: new Date() } : {}) },
     });
     if (result.count !== 1) throw new Error("Campaign state changed concurrently; reload and retry.");
   }
