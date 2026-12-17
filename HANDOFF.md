@@ -20,6 +20,8 @@
 - `POST /api/v1/campaigns/:id/schedule` moves an authorized draft to `SCHEDULED`, stores `scheduledAt`, and audits the request. The worker checks every 15 seconds and starts due campaigns (issue #13): one worker claims each campaign, a start interrupted for 5 minutes is finished by the next check, and a failed preflight sets `FAILED` with `failureReason`.
 - Preflight needs at least one eligible recipient; dispatch skips and counts the others. Resuming a campaign that was paused before its start finished returns it to `SCHEDULED`, and it starts at once if its time has passed.
 - `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
+- A template variable is a fixed string or `{ "field": "name", "fallback"?: string }` (issue #12), allowed in body and header text. Values are resolved when the draft is saved and frozen in `CampaignRecipient.variables` (migration 0022); saving is refused while a contact has neither a name nor a fallback. Dispatch merges them per recipient.
+- `POST /api/v1/campaigns/preview/recipients` (`campaign:write` and `contact:read`) renders a template for up to three contacts of an audience and counts those without a value. The draft form uses it.
 - `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, `groupIds`, or `segmentIds`; each audience resolves active organization contacts before snapshot persistence.
 - `POST /api/v1/segments` stores an audited, organization-scoped tag/group rule with `ANY` or `ALL` semantics. Campaign drafts also accept `segmentIds`; each saved segment resolves active organization contacts before snapshot persistence.
 - `PATCH /api/v1/segments/:id` replaces a saved segment's complete rule set transactionally, after rechecking all referenced tags and groups within the authorized organization. It records `contact.segment.updated`.
@@ -61,6 +63,7 @@
 - Apply migration `0019_align_id_defaults` (drops ID defaults the schema no longer declares); `npm run db:drift` must exit 0 afterwards.
 - Apply migration `0020_whatsapp_account_events` through the coordinated deployment process; not yet applied to a live database (Docker was off), so run `npm run db:migrate` and `npm run db:drift` locally first.
 - Apply migration `0021_campaign_failure_reason` through the coordinated deployment process. Before the first worker start with this version, check for old `SCHEDULED` campaigns: overdue ones are sent immediately.
+- Apply migration `0022_recipient_variables` before starting this version of the API or worker.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
