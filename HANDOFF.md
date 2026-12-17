@@ -22,6 +22,9 @@
 - `POST /api/v1/campaigns/preview` renders a template body from provided variables and reports unresolved placeholders without sending a message.
 - A template variable is a fixed string or `{ "field": "name", "fallback"?: string }` (issue #12), allowed in body and header text. Values are resolved when the draft is saved and frozen in `CampaignRecipient.variables` (migration 0022); saving is refused while a contact has neither a name nor a fallback. Dispatch merges them per recipient.
 - `POST /api/v1/campaigns/preview/recipients` (`campaign:write` and `contact:read`) renders a template for up to three contacts of an audience and counts those without a value. The draft form uses it.
+- Participant lists (issue #25): `/participants` uploads an XLSX or CSV list and `/api/v1/participant-lists` previews (stores nothing), creates, lists and deletes it. A campaign can use one list as its audience (`listIds`), and template variables can use its columns (`{ "field": "column", "column": "..." }`). Values belong to the list, not the contact, and campaigns keep their own copy.
+- List numbers written as `08…`, `8…` or `628…` become `+62…` and are marked in the preview; other numbers without `+` are reported. Consent is recorded only for participants who state it and have no consent history for the sender; "Tidak" leaves the participant out. The first of two rows with the same number is used, and the preview says when the details differ.
+- The shared file decoder keeps all digits of numeric cells, writes Excel dates in Indonesian, and reads semicolon CSV. Import `xlsx` through its default export: under Node the namespace import lacks `SSF`, which Vitest does not show.
 - `POST /api/v1/contacts/:id/tags` and `POST /api/v1/contacts/:id/groups` assign idempotent organization membership and audit it. Campaign drafts accept exactly one of `contactIds`, `tagIds`, `groupIds`, or `segmentIds`; each audience resolves active organization contacts before snapshot persistence.
 - `POST /api/v1/segments` stores an audited, organization-scoped tag/group rule with `ANY` or `ALL` semantics. Campaign drafts also accept `segmentIds`; each saved segment resolves active organization contacts before snapshot persistence.
 - `PATCH /api/v1/segments/:id` replaces a saved segment's complete rule set transactionally, after rechecking all referenced tags and groups within the authorized organization. It records `contact.segment.updated`.
@@ -64,6 +67,7 @@
 - Apply migration `0020_whatsapp_account_events` through the coordinated deployment process; not yet applied to a live database (Docker was off), so run `npm run db:migrate` and `npm run db:drift` locally first.
 - Apply migration `0021_campaign_failure_reason` through the coordinated deployment process. Before the first worker start with this version, check for old `SCHEDULED` campaigns: overdue ones are sent immediately.
 - Apply migration `0022_recipient_variables` before starting this version of the API or worker.
+- Apply migration `0023_participant_lists` before starting this version of the API or worker.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work

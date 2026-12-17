@@ -30,7 +30,7 @@ Resolve variables per recipient and freeze them with the recipient snapshot, sta
 
 - A template variable is either a fixed value or a contact field with a fallback. The first supported field is `name`; custom fields are added when contacts have them. Existing drafts with plain string variables stay valid as fixed values.
 - A participant file is an audience: its rows and column values belong to that upload, not to the contact, because one person can attend several trainings. Template variables can use its columns.
-- Consent is recorded from a file only for rows that state it, with a source. Uploading a list is not consent by itself.
+- Consent is recorded from a file only for rows that state it, with a source. Uploading a list is not consent by itself. A participant who answers no is left out of the list.
 - Values are resolved when the recipient snapshot is created and stored with it. Retries and later contact edits never change what a recipient receives.
 - A contact field without a value and without a fallback blocks the draft and names the number of affected contacts.
 - The worker starts due campaigns. The claim is a conditional state change, so several workers or a restart cannot start one campaign twice. A campaign overdue because the worker was down starts when it returns.
