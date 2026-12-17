@@ -126,4 +126,21 @@ describe("CampaignDispatch", () => {
     })).resolves.toEqual({ campaignId: "campaign-1", queued: 2, suppressed: 1 });
     expect(enqueued).toEqual(["contact-3"]);
   });
+
+  it("sends every recipient their own template values", async () => {
+    const messages: unknown[] = [];
+    const dispatch = new CampaignDispatch({
+      eligibility: { isSuppressed: async () => false },
+      queue: { enqueue: async (job) => { messages.push(job.message); } },
+      audit: { record: async () => {} },
+    });
+
+    await dispatch.dispatch({
+      campaignId: "campaign-1", organizationId: "org-1", senderId: "sender-1", approvalThreshold: 1000, approved: false,
+      message: { kind: "template", templateId: "welcome", language: "id", variables: { day: "Senin" }, parameterFormat: "NAMED" },
+      recipients: [["1", "Ari"], ["2", "Budi"]].map(([n, name]) => ({ recipientSnapshotId: `snapshot-${n}`, recipientId: `contact-${n}`, phoneE164: `+62812000000${n}`, variables: { first_name: name! } })),
+    });
+
+    expect(messages).toEqual(["Ari", "Budi"].map((name) => ({ kind: "template", templateId: "welcome", language: "id", variables: { day: "Senin", first_name: name }, parameterFormat: "NAMED" })));
+  });
 });

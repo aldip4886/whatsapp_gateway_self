@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getCampaign, listDraftCampaigns, previewTemplate, saveDraft } from "../../apps/web/lib/campaign-api.js";
+import { getCampaign, listDraftCampaigns, previewRecipients, saveDraft } from "../../apps/web/lib/campaign-api.js";
 import { listGroups, listSegments, listTags, saveSegment } from "../../apps/web/lib/audience-api.js";
 
 const ok = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -23,11 +23,13 @@ describe("campaign and audience API clients", () => {
     expect(update).toHaveBeenCalledWith("/api/v1/campaigns/c-1", expect.objectContaining({ method: "PATCH" }));
   });
 
-  it("previews a catalog template", async () => {
-    const fetcher = ok({ rendered: "Hai Ari", missingVariables: [] });
+  it("previews the message for real recipients", async () => {
+    const preview = { recipientCount: 2, missingCount: 0, samples: [{ name: "Ari", rendered: "Hai Ari" }] };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(preview), { status: 200 }));
+    const payload = { tagIds: ["tag-1"], message: { kind: "template" as const, templateId: "promo", language: "id", variables: { "1": { field: "name" as const } } } };
 
-    await expect(previewTemplate({ templateId: "promo", language: "id", variables: { "1": "Ari" } }, fetcher)).resolves.toEqual({ rendered: "Hai Ari", missingVariables: [] });
-    expect(fetcher).toHaveBeenCalledWith("/api/v1/campaigns/preview", expect.objectContaining({ method: "POST" }));
+    await expect(previewRecipients(payload, fetcher)).resolves.toEqual(preview);
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/campaigns/preview/recipients", expect.objectContaining({ method: "POST", body: JSON.stringify(payload) }));
   });
 
   it("lists tags, groups, and segments and saves segments", async () => {

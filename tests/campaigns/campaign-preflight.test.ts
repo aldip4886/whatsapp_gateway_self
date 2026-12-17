@@ -121,4 +121,35 @@ describe("CampaignPreflight", () => {
       code: "CAMPAIGN_TEMPLATE_INVALID",
     });
   });
+
+  describe("personalized templates", () => {
+    const personalized = { ...campaign, message: { kind: "template" as const, templateId: "welcome", language: "id", variables: { "1": { field: "name" as const }, "2": "Excel" } } };
+    const template = { id: "template-1", organizationId: "org-1", providerTemplateId: "welcome", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["1", "2"] };
+    const stored = [
+      { recipientSnapshotId: "snapshot-1", recipientId: "contact-1", phoneE164: "+628120000001", variables: { "1": "Ari" } },
+      { recipientSnapshotId: "snapshot-2", recipientId: "contact-2", phoneE164: "+628120000002", variables: { "1": "Budi" } },
+    ];
+
+    it("validates complete values and passes each recipient's own values on", async () => {
+      const validated: unknown[] = [];
+      const preflight = createHarness({
+        campaigns: { getForDispatch: async () => personalized },
+        recipients: { list: async () => stored },
+        templates: { validateForDispatch: async (input) => { validated.push(input.variables); return template; } },
+      });
+
+      await expect(preflight.validate("campaign-1")).resolves.toMatchObject({ message: { variables: { "2": "Excel" } }, recipients: stored });
+      expect(validated).toEqual([{ "1": "Ari", "2": "Excel" }]);
+    });
+
+    it("rejects a campaign when any recipient lacks a stored value", async () => {
+      const preflight = createHarness({
+        campaigns: { getForDispatch: async () => personalized },
+        recipients: { list: async () => [stored[0]!, { ...stored[1]!, variables: {} }] },
+        templates: { validateForDispatch: async () => template },
+      });
+
+      await expect(preflight.validate("campaign-1")).rejects.toMatchObject({ code: "CAMPAIGN_TEMPLATE_INVALID" });
+    });
+  });
 });

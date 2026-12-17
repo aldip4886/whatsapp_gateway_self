@@ -145,4 +145,56 @@ describe("CampaignAuthoringService", () => {
       expect.objectContaining({ type: "campaign.audience.snapshotted", payload: expect.objectContaining({ recipientCount: 2 }) }),
     ]);
   });
+
+  describe("personalized templates", () => {
+    const template = { id: "template-1", organizationId: "org-1", providerTemplateId: "welcome", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["1", "2"], body: "Halo {{1}}, pelatihan {{2}}." };
+    const message = { kind: "template" as const, templateId: "welcome", language: "id", variables: { "1": { field: "name" as const, fallback: "Bapak/Ibu" }, "2": "Excel" } };
+    function createService(contacts: Array<{ name: string | null }> = []) {
+      const validated: unknown[] = [];
+      const created: unknown[] = [];
+      const service = new CampaignAuthoringService(
+        {
+          createDraft: async (input) => { created.push(input.message); return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; },
+          listAudience: async () => contacts,
+        },
+        { record: async () => {} }, 1_000, senderId,
+        { validateForDispatch: async (input) => { validated.push(input.variables); return template; } },
+      );
+      return { service, validated, created };
+    }
+
+    it("validates the template with string values and keeps the contact field in the draft", async () => {
+      const { service, validated, created } = createService();
+
+      await service.createDraft(context, { name: "Welcome", senderId, contactIds: [contactId], message });
+
+      expect(validated).toEqual([{ "1": "Bapak/Ibu", "2": "Excel" }]);
+      expect(created).toEqual([message]);
+    });
+
+    it("previews real recipients, including one without a name", async () => {
+      const { service } = createService([{ name: "Ari" }, { name: "Budi" }, { name: "Citra" }, { name: null }]);
+
+      await expect(service.previewRecipients(context, { contactIds: [contactId], message })).resolves.toEqual({
+        recipientCount: 4,
+        missingCount: 0,
+        samples: [
+          { name: null, rendered: "Halo Bapak/Ibu, pelatihan Excel." },
+          { name: "Ari", rendered: "Halo Ari, pelatihan Excel." },
+          { name: "Budi", rendered: "Halo Budi, pelatihan Excel." },
+        ],
+      });
+    });
+
+    it("counts recipients the draft would refuse", async () => {
+      const { service } = createService([{ name: "Ari" }, { name: null }]);
+      const noFallback = { ...message, variables: { ...message.variables, "1": { field: "name" as const } } };
+
+      await expect(service.previewRecipients(context, { contactIds: [contactId], message: noFallback })).resolves.toMatchObject({ recipientCount: 2, missingCount: 1, samples: [{ name: null, rendered: "Halo {{1}}, pelatihan Excel." }, { name: "Ari" }] });
+    });
+
+    it("requires permission to write campaigns", async () => {
+      await expect(createService().service.previewRecipients({ ...context, roles: ["ANALYST"] }, { contactIds: [contactId], message })).rejects.toThrow("Permission denied");
+    });
+  });
 });

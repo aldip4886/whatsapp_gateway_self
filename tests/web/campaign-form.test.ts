@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  acceptsContactName,
   campaignFormFromDetail,
   campaignPayloadFromForm,
   describeVariableKey,
   emptyCampaignForm,
   orderedVariableKeys,
+  recipientPreviewFromForm,
   withDefaultSender,
   withTemplate,
 } from "../../apps/web/lib/campaign-form.js";
@@ -101,5 +103,38 @@ describe("campaign form", () => {
     ["button.2", "Tombol #3 (akhiran URL)"],
   ])("labels variable key %s", (key, label) => {
     expect(describeVariableKey(key)).toBe(label);
+  });
+
+  describe("contact name variables", () => {
+    const base = { ...emptyCampaignForm(), name: "P", senderId, messageKind: "template" as const, templateId: "promo", templateLanguage: "id", audienceSource: "tags" as const, audienceIds: [tagId] };
+
+    it("sends the contact field, omitting a blank fallback", () => {
+      const form = { ...base, variables: { "1": { field: "name" as const, fallback: " " }, "2": { field: "name" as const, fallback: " Anda " } } };
+
+      expect(campaignPayloadFromForm(form)).toMatchObject({ ok: true, payload: { message: { variables: { "1": { field: "name" }, "2": { field: "name", fallback: "Anda" } } } } });
+      const result = campaignPayloadFromForm(form);
+      expect(result.ok && result.payload.message.kind === "template" && result.payload.message.variables["1"]).toEqual({ field: "name" });
+    });
+
+    it("offers the contact name only where Meta accepts text", () => {
+      expect(["1", "first_name", "header.1", "header.image", "button.0"].map(acceptsContactName)).toEqual([true, true, true, false, false]);
+    });
+
+    it("builds a preview request without a name or sender, and asks for an audience first", () => {
+      const form = { ...base, name: "", senderId: "", variables: { "1": { field: "name" as const } } };
+
+      expect(recipientPreviewFromForm(form)).toEqual({ ok: true, payload: { tagIds: [tagId], message: { kind: "template", templateId: "promo", language: "id", variables: { "1": { field: "name" } } } } });
+      expect(recipientPreviewFromForm({ ...form, audienceIds: [] })).toEqual({ ok: false, error: "Pilih minimal satu audiens." });
+    });
+
+    it("restores a stored contact field", () => {
+      const form = campaignFormFromDetail({
+        id: "c", name: "P", state: "DRAFT", approved: false, recipientCount: 1, updatedAt: "2026-12-13T00:00:00.000Z", senderId, approvalThreshold: 1000,
+        message: { kind: "template", templateId: "promo", language: "id", variables: { "1": { field: "name", fallback: "Anda" } } },
+        audience: { source: "tags", ids: [tagId] },
+      });
+
+      expect(form.variables).toEqual({ "1": { field: "name", fallback: "Anda" } });
+    });
   });
 });

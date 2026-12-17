@@ -23,7 +23,7 @@ describe("PrismaCampaignDraftRepository", () => {
 
     expect(requests[0]).toEqual({ tags: { where: { organizationId: "org-1", id: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } }, select: { id: true } } });
     expect(requests[2]).toMatchObject({ campaign: { data: { audience: { source: "tags", ids: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } });
-    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, tags: { some: { tagId: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } }, select: { id: true, phoneE164: true } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, tags: { some: { tagId: { in: ["cccccccc-cccc-cccc-cccc-cccccccccccc"] } } } }, select: { id: true, phoneE164: true, name: true } } });
   });
 
   it("resolves an active organization-scoped group audience into an immutable snapshot", async () => {
@@ -46,7 +46,7 @@ describe("PrismaCampaignDraftRepository", () => {
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
 
     expect(requests[0]).toEqual({ groups: { where: { organizationId: "org-1", id: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } }, select: { id: true } } });
-    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, groups: { some: { groupId: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } } } }, select: { id: true, phoneE164: true } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, groups: { some: { groupId: { in: ["dddddddd-dddd-dddd-dddd-dddddddddddd"] } } } }, select: { id: true, phoneE164: true, name: true } } });
   });
 
   it("resolves an active saved segment with ALL rules into an immutable snapshot", async () => {
@@ -69,7 +69,7 @@ describe("PrismaCampaignDraftRepository", () => {
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
 
     expect(requests[0]).toEqual({ segments: { where: { organizationId: "org-1", id: { in: ["eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"] } }, select: { id: true, match: true, tags: { select: { tagId: true } }, groups: { select: { groupId: true } }, fields: { select: { field: true, operator: true, value: true } } } } });
-    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, OR: [{ AND: [{ tags: { some: { tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" } } }, { groups: { some: { groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" } } }] }] }, select: { id: true, phoneE164: true } } });
+    expect(requests[1]).toEqual({ contacts: { where: { organizationId: "org-1", deletedAt: null, OR: [{ AND: [{ tags: { some: { tagId: "cccccccc-cccc-cccc-cccc-cccccccccccc" } } }, { groups: { some: { groupId: "dddddddd-dddd-dddd-dddd-dddddddddddd" } } }] }] }, select: { id: true, phoneE164: true, name: true } } });
   });
 
   it("resolves saved segment contact-field rules against active contacts", async () => {
@@ -98,7 +98,7 @@ describe("PrismaCampaignDraftRepository", () => {
       { phoneE164: { startsWith: "+6221" } },
       { name: { contains: "Budi", mode: "insensitive" } },
       { name: { equals: "Siti", mode: "insensitive" } },
-    ] }] }, select: { id: true, phoneE164: true } });
+    ] }] }, select: { id: true, phoneE164: true, name: true } });
   });
 
   it("replaces recipients only for an organization-scoped DRAFT campaign", async () => {
@@ -123,5 +123,38 @@ describe("PrismaCampaignDraftRepository", () => {
     })).resolves.toMatchObject({ id: "campaign-1", recipientCount: 1 });
     expect(requests).toContainEqual({ existing: { where: { id: "campaign-1", organizationId: "org-1" }, select: { id: true, state: true } } });
     expect(requests).toContainEqual({ campaign: expect.objectContaining({ data: expect.objectContaining({ audience: { source: "contacts", ids: ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"] } }) }) });
+  });
+
+  describe("personalization", () => {
+    const contactIds = ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2"];
+    const draft = (fallback?: string) => ({
+      organizationId: "org-1", name: "Reminder", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", approvalThreshold: 1000, contactIds,
+      message: { kind: "template" as const, templateId: "welcome", language: "id", variables: { "1": { field: "name" as const, ...(fallback ? { fallback } : {}) }, "2": "Senin" } },
+    });
+    function repositoryFor(creations: Array<{ data: { recipients: { create: unknown } } }>) {
+      return new PrismaCampaignDraftRepository({
+        $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+          contact: { findMany: async () => [{ id: contactIds[0], phoneE164: "+628120000001", name: "Ari" }, { id: contactIds[1], phoneE164: "+628120000002", name: null }] },
+          campaign: { create: async (request: never) => { creations.push(request); return { id: "campaign-1", organizationId: "org-1", name: "Reminder", senderId: "s", state: "DRAFT", approvalThreshold: 1000 }; } },
+        }),
+      } as never);
+    }
+
+    it("stores each recipient's own resolved values with the snapshot", async () => {
+      const creations: Array<{ data: { recipients: { create: unknown } } }> = [];
+      await repositoryFor(creations).createDraft(draft("Bapak/Ibu"));
+
+      expect(creations[0]!.data.recipients.create).toEqual([
+        { recipientId: contactIds[0], phoneE164: "+628120000001", variables: { "1": "Ari" } },
+        { recipientId: contactIds[1], phoneE164: "+628120000002", variables: { "1": "Bapak/Ibu" } },
+      ]);
+    });
+
+    it("refuses the draft and counts contacts without a name when there is no fallback", async () => {
+      const creations: Array<{ data: { recipients: { create: unknown } } }> = [];
+
+      await expect(repositoryFor(creations).createDraft(draft())).rejects.toThrow("1 of 2 contacts have no name");
+      expect(creations).toEqual([]);
+    });
   });
 });

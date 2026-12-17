@@ -44,6 +44,26 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toEqual({ rendered: "Halo Ari, {{code}}.", missingVariables: ["code"] });
   });
 
+  it("accepts contact fields in template variables and previews real recipients", async () => {
+    const inputs: unknown[] = [];
+    const campaigns = {
+      createDraft: async (_context: AuthorizationContext, input: unknown) => { inputs.push(input); return { id: "campaign-1" }; },
+      previewRecipients: async (_context: AuthorizationContext, input: unknown) => { inputs.push(input); return { recipientCount: 1, missingCount: 0, samples: [] }; },
+    } as never;
+    const message = { kind: "template", templateId: "welcome", language: "id", variables: { "1": { field: "name", fallback: "Anda" }, "2": "Excel" } };
+    const post = (path: string, body: unknown) => handleApiRequest(new Request(`http://localhost${path}`, { method: "POST", body: JSON.stringify(body) }), { ...dependencies(), campaigns });
+
+    expect((await post("/api/v1/campaigns", { name: "P", senderId: "s", tagIds: ["t"], message })).status).toBe(201);
+    const preview = await post("/api/v1/campaigns/preview/recipients", { tagIds: ["t"], message });
+    expect(preview.status).toBe(200);
+    expect(inputs).toEqual([{ name: "P", senderId: "s", tagIds: ["t"], message }, { tagIds: ["t"], message }]);
+
+    for (const variable of [{ field: "phoneE164" }, { field: "name", fallback: 1 }, 5, null]) {
+      expect((await post("/api/v1/campaigns", { name: "P", senderId: "s", tagIds: ["t"], message: { ...message, variables: { "1": variable } } })).status).toBe(400);
+    }
+    expect((await post("/api/v1/campaigns/preview/recipients", { message })).status).toBe(400);
+  });
+
   it("previews a catalog template body by template ID and language", async () => {
     let previewInput: unknown;
     const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/preview", {
