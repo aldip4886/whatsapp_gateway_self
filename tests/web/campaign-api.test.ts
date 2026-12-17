@@ -24,7 +24,7 @@ describe("campaign and audience API clients", () => {
   });
 
   it("previews the message for real recipients", async () => {
-    const preview = { recipientCount: 2, missingCount: 0, samples: [{ name: "Ari", rendered: "Hai Ari" }] };
+    const preview = { recipientCount: 2, missingCount: 0, ineligibleCount: 0, samples: [{ name: "Ari", rendered: "Hai Ari" }] };
     const fetcher = vi.fn(async () => new Response(JSON.stringify(preview), { status: 200 }));
     const payload = { tagIds: ["tag-1"], message: { kind: "template" as const, templateId: "promo", language: "id", variables: { "1": { field: "name" as const } } } };
 

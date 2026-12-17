@@ -153,8 +153,42 @@ describe("PrismaCampaignDraftRepository", () => {
     it("refuses the draft and counts contacts without a name when there is no fallback", async () => {
       const creations: Array<{ data: { recipients: { create: unknown } } }> = [];
 
-      await expect(repositoryFor(creations).createDraft(draft())).rejects.toThrow("1 of 2 contacts have no name");
+      await expect(repositoryFor(creations).createDraft(draft())).rejects.toThrow("1 of 2 contacts have no value");
       expect(creations).toEqual([]);
+    });
+  });
+
+  describe("participant list audience", () => {
+    const listId = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const input = (column: string) => ({
+      organizationId: "org-1", name: "Undangan", senderId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", approvalThreshold: 1000, listIds: [listId],
+      message: { kind: "template" as const, templateId: "undangan", language: "id", variables: { "1": { field: "name" as const }, "2": { field: "column" as const, column } } },
+    });
+    function harness(list: unknown) {
+      const creations: Array<{ data: { audience: unknown; recipients: { create: unknown } } }> = [];
+      const queries: unknown[] = [];
+      const repository = new PrismaCampaignDraftRepository({
+        $transaction: async (callback: (transaction: unknown) => unknown) => callback({
+          participantList: { findFirst: async (query: unknown) => { queries.push(query); return list; } },
+          campaign: { create: async (request: never) => { creations.push(request); return { id: "campaign-1", organizationId: "org-1", name: "Undangan", senderId: "s", state: "DRAFT", approvalThreshold: 1000 }; } },
+        }),
+      } as never);
+      return { repository, creations, queries };
+    }
+    const list = { columns: ["Nama", "Pelatihan"], entries: [{ name: "Ari W.", values: { Nama: "Ari W.", Pelatihan: "Excel" }, contact: { id: "contact-1", phoneE164: "+628120000001", name: "Ari" } }] };
+
+    it("uses the list's own name and columns for each participant", async () => {
+      const { repository, creations, queries } = harness(list);
+      await repository.createDraft(input("Pelatihan"));
+
+      expect(creations[0]!.data.audience).toEqual({ source: "lists", ids: [listId] });
+      expect(creations[0]!.data.recipients.create).toEqual([{ recipientId: "contact-1", phoneE164: "+628120000001", variables: { "1": "Ari W.", "2": "Excel" } }]);
+      expect(queries[0]).toMatchObject({ where: { id: listId, organizationId: "org-1" } });
+    });
+
+    it("refuses an unknown column and a list from another organization", async () => {
+      await expect(harness(list).repository.createDraft(input("Tempat"))).rejects.toThrow("Tempat");
+      await expect(harness(null).repository.createDraft(input("Pelatihan"))).rejects.toThrow("not found");
     });
   });
 });

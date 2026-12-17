@@ -149,13 +149,13 @@ describe("CampaignAuthoringService", () => {
   describe("personalized templates", () => {
     const template = { id: "template-1", organizationId: "org-1", providerTemplateId: "welcome", language: "id", category: "UTILITY" as const, status: "APPROVED" as const, variables: ["1", "2"], body: "Halo {{1}}, pelatihan {{2}}." };
     const message = { kind: "template" as const, templateId: "welcome", language: "id", variables: { "1": { field: "name" as const, fallback: "Bapak/Ibu" }, "2": "Excel" } };
-    function createService(contacts: Array<{ name: string | null }> = []) {
+    function createService(contacts: Array<{ name: string | null; eligible?: boolean }> = []) {
       const validated: unknown[] = [];
       const created: unknown[] = [];
       const service = new CampaignAuthoringService(
         {
           createDraft: async (input) => { created.push(input.message); return { id: "campaign-1", organizationId: "org-1", name: input.name, senderId: input.senderId, state: "DRAFT" as const, recipientCount: 1, approvalThreshold: input.approvalThreshold }; },
-          listAudience: async () => contacts,
+          listAudience: async () => contacts.map((contact) => ({ eligible: true, ...contact })),
         },
         { record: async () => {} }, 1_000, senderId,
         { validateForDispatch: async (input) => { validated.push(input.variables); return template; } },
@@ -178,6 +178,7 @@ describe("CampaignAuthoringService", () => {
       await expect(service.previewRecipients(context, { contactIds: [contactId], message })).resolves.toEqual({
         recipientCount: 4,
         missingCount: 0,
+        ineligibleCount: 0,
         samples: [
           { name: null, rendered: "Halo Bapak/Ibu, pelatihan Excel." },
           { name: "Ari", rendered: "Halo Ari, pelatihan Excel." },
@@ -191,6 +192,22 @@ describe("CampaignAuthoringService", () => {
       const noFallback = { ...message, variables: { ...message.variables, "1": { field: "name" as const } } };
 
       await expect(service.previewRecipients(context, { contactIds: [contactId], message: noFallback })).resolves.toMatchObject({ recipientCount: 2, missingCount: 1, samples: [{ name: null, rendered: "Halo {{1}}, pelatihan Excel." }, { name: "Ari" }] });
+    });
+
+    it("counts recipients who cannot be messaged for lack of consent", async () => {
+      const { service } = createService([{ name: "Ari", eligible: true }, { name: "Budi", eligible: false }]);
+
+      await expect(service.previewRecipients(context, { contactIds: [contactId], message })).resolves.toMatchObject({ recipientCount: 2, ineligibleCount: 1 });
+    });
+
+    it("allows list columns only with exactly one participant list", async () => {
+      const { service } = createService();
+      const withColumn = { ...message, variables: { ...message.variables, "2": { field: "column" as const, column: "Pelatihan" } } };
+      const draft = { name: "Undangan", senderId, message: withColumn };
+
+      await expect(service.createDraft(context, { ...draft, contactIds: [contactId] })).rejects.toThrow("participant list");
+      await expect(service.createDraft(context, { ...draft, listIds: [contactId, senderId] })).rejects.toThrow("one participant list");
+      await expect(service.createDraft(context, { ...draft, listIds: [contactId] })).resolves.toMatchObject({ id: "campaign-1" });
     });
 
     it("requires permission to write campaigns", async () => {

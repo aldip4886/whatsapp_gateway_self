@@ -127,6 +127,12 @@ describe("campaign form", () => {
       expect(recipientPreviewFromForm({ ...form, audienceIds: [] })).toEqual({ ok: false, error: "Pilih minimal satu audiens." });
     });
 
+    it("sends one participant list with its columns", () => {
+      const form = { ...base, audienceSource: "lists" as const, variables: { "1": { field: "column" as const, column: "Pelatihan", fallback: "" } } };
+
+      expect(campaignPayloadFromForm(form)).toEqual({ ok: true, payload: { name: "P", senderId, listIds: [tagId], message: { kind: "template", templateId: "promo", language: "id", variables: { "1": { field: "column", column: "Pelatihan" } } } } });
+    });
+
     it("restores a stored contact field", () => {
       const form = campaignFormFromDetail({
         id: "c", name: "P", state: "DRAFT", approved: false, recipientCount: 1, updatedAt: "2026-12-13T00:00:00.000Z", senderId, approvalThreshold: 1000,

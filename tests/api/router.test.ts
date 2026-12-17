@@ -58,10 +58,33 @@ describe("v1 API router", () => {
     expect(preview.status).toBe(200);
     expect(inputs).toEqual([{ name: "P", senderId: "s", tagIds: ["t"], message }, { tagIds: ["t"], message }]);
 
-    for (const variable of [{ field: "phoneE164" }, { field: "name", fallback: 1 }, 5, null]) {
+    for (const variable of [{ field: "phoneE164" }, { field: "column" }, { field: "column", column: 1 }, { field: "name", fallback: 1 }, 5, null]) {
       expect((await post("/api/v1/campaigns", { name: "P", senderId: "s", tagIds: ["t"], message: { ...message, variables: { "1": variable } } })).status).toBe(400);
     }
     expect((await post("/api/v1/campaigns/preview/recipients", { message })).status).toBe(400);
+  });
+
+  it("previews, saves, lists and deletes participant lists", async () => {
+    const calls: unknown[] = [];
+    const participantLists = {
+      preview: async (_context: AuthorizationContext, file: { name: string }, mapping: unknown) => { calls.push(["preview", file.name, mapping]); return { headers: [] }; },
+      create: async (_context: AuthorizationContext, input: { name: string; mapping: unknown }) => { calls.push(["create", input.name, input.mapping]); return { id: "list-1" }; },
+      list: async () => [{ id: "list-1" }],
+      remove: async (_context: AuthorizationContext, id: string) => { calls.push(["remove", id]); },
+    } as never;
+    const send = (method: string, path: string, body?: unknown) => handleApiRequest(new Request(`http://localhost/api/v1/participant-lists${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) }), { ...dependencies(), participantLists });
+    const file = { fileName: "p.csv", contentBase64: "TmFtYQ==" };
+
+    expect((await send("POST", "/preview", file)).status).toBe(200);
+    expect((await send("POST", "/preview", { ...file, mapping: { phone: "WA", consent: "Setuju" } })).status).toBe(200);
+    expect((await send("POST", "", { ...file, name: "P", mapping: { phone: "WA" } })).status).toBe(201);
+    expect((await send("GET", "")).status).toBe(200);
+    expect((await send("DELETE", "/list-1")).status).toBe(204);
+    expect(calls).toEqual([["preview", "p.csv", undefined], ["preview", "p.csv", { phone: "WA", consent: "Setuju" }], ["create", "P", { phone: "WA" }], ["remove", "list-1"]]);
+
+    expect((await send("POST", "", { ...file, name: "P" })).status).toBe(400);
+    expect((await send("POST", "/preview", { ...file, mapping: { phone: 1 } })).status).toBe(400);
+    expect((await send("POST", "/preview", { fileName: "p.csv" })).status).toBe(400);
   });
 
   it("previews a catalog template body by template ID and language", async () => {
