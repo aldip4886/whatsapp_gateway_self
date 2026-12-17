@@ -134,7 +134,12 @@ sebelum Anda menekan "Verify and save".
 5. Klik "Verify and save". Jika gagal padahal uji lokal di butir 3 berhasil,
    tunnel-lah yang bermasalah: buka alamat tunnel di browser untuk memastikan.
 6. Pada "Webhook fields", klik "Subscribe" untuk **messages** (berisi status
-   `sent`/`delivered`/`read` dan pesan masuk).
+   `sent`/`delivered`/`read` dan pesan masuk, termasuk balasan STOP atau
+   BERHENTI) dan **user_preferences** (penerima menghentikan pesan pemasaran dari
+   pengaturan WhatsApp). Tanpa `user_preferences`, gateway tidak tahu bahwa
+   penerima sudah berhenti lewat pengaturan itu. Centang juga **account_update**,
+   **account_review_update**, dan **phone_number_quality_update** untuk banner
+   status akun.
 7. **Langganankan aplikasi Anda ke WABA.** Verifikasi yang berhasil belum
    cukup: Meta hanya mengirim event WABA ke aplikasi yang berlangganan ke WABA
    itu. Periksa dan langganankan dengan token dari langkah 3:

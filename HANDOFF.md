@@ -37,6 +37,7 @@
 - Synchronized templates store Meta BODY text (`MessageTemplate.body`). `POST /api/v1/campaigns/preview` with `templateId` + `language` renders that stored body; the free-text `body` form still works.
 - Campaign drafts store their audience selection (`Campaign.audience`, migration 0018). `GET /api/v1/campaigns[?state=]`, `GET /api/v1/campaigns/:id`, `GET /api/v1/tags`, and `GET /api/v1/groups` back the editor pages.
 - Account-level webhooks (`account_update`, `account_review_update`, `phone_number_quality_update`) are stored per registered WABA in `WhatsAppAccountEvent` (migration 0020), idempotent per webhook event and position; a WABA the gateway does not know is logged as `webhook_account_event_unmatched`. `GET /api/v1/operations/account-events[?limit=]` (`operations:read`, default 20, max 100) lists them newest first, and the admin layout shows restrictions, violations, disables, rejected reviews and quality drops from the last 30 days as a banner.
+- Opt-outs from WhatsApp (issue #16): a message or button that is exactly STOP, BERHENTI or UNSUBSCRIBE, or Meta's `user_preferences` `stop`, records `OPTED_OUT` once (`Consent.providerEventId`, migration 0024). Unknown numbers become contacts so the opt-out survives a later upload. `resume` is only audited as `consent.resume-requested`. Requests that cannot be matched are logged as `webhook_opt_out_unmatched`.
 - Saved segments accept `fieldRules` on `name` (case-insensitive) or `phoneE164` with `EQUALS`, `STARTS_WITH`, or `CONTAINS`. They combine with tag and group rules under `ANY`/`ALL` (ADR 0001 amendment).
 
 ## Live Meta setup (2026-12-13)
@@ -70,6 +71,7 @@
 - Apply migration `0021_campaign_failure_reason` through the coordinated deployment process. Before the first worker start with this version, check for old `SCHEDULED` campaigns: overdue ones are sent immediately.
 - Apply migration `0022_recipient_variables` before starting this version of the API or worker.
 - Apply migration `0023_participant_lists` before starting this version of the API or worker.
+- Apply migration `0024_consent_provider_event` before starting this version of the worker, and subscribe the Meta app to the `user_preferences` webhook field.
 - Set `WHATSAPP_BUSINESS_ACCOUNT_ID` to enable template synchronization.
 
 ## Next work
