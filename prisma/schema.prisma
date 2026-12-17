@@ -59,6 +59,13 @@ enum ConversationMessageKind {
   UNSUPPORTED
 }
 
+enum TeamRole {
+  ADMIN
+  CAMPAIGN_MANAGER
+  ANALYST
+  AGENT
+}
+
 enum MessageSendStatus {
   SENDING
   UNKNOWN
@@ -96,6 +103,7 @@ model Organization {
   groups    ContactGroup[]
   segments  ContactSegment[]
   accountEvents WhatsAppAccountEvent[]
+  members   TeamMember[]
 
   @@unique([name])
 }
@@ -203,6 +211,37 @@ model AdminSession {
   sender         Sender                  @relation(fields: [senderId], references: [id], onDelete: Restrict)
 
   @@index([organizationId, expiresAt])
+  @@index([userId])
+}
+
+/// A person who may sign in. Their sessions carry this ID as `userId`.
+model TeamMember {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  /// Lower case. Only matched at the first sign-in; afterwards `googleSubject` identifies the member.
+  email          String       @unique
+  name           String?
+  role           TeamRole
+  /// Google's stable account ID; null until the first sign-in.
+  googleSubject  String?      @unique
+  invitedAt      DateTime     @default(now())
+  lastSignInAt   DateTime?
+  deactivatedAt  DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+}
+
+/// A sign-in that was sent to Google and has not come back yet. Used once.
+model SignInAttempt {
+  stateHash    String   @id
+  nonce        String
+  codeVerifier String
+  expiresAt    DateTime
+
+  @@index([expiresAt])
 }
 
 model Campaign {

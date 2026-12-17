@@ -9,6 +9,7 @@ const application = createApplication({
   webhookAppSecret: config.whatsappAppSecret,
   campaignApprovalThreshold: config.campaignApprovalThreshold,
   ...(config.whatsappSenderId === undefined ? {} : { activeSenderId: config.whatsappSenderId }),
+  ...(config.googleSignIn ? { googleSignIn: config.googleSignIn } : {}),
   ...(config.whatsappAccessToken && config.whatsappBusinessAccountId
     ? { templateProvider: { accessToken: config.whatsappAccessToken, apiVersion: config.whatsappApiVersion, businessAccountId: config.whatsappBusinessAccountId } }
     : {}),

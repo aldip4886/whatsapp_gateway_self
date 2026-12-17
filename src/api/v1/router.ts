@@ -21,6 +21,8 @@ import type { CampaignQueryService } from "../../modules/campaigns/application/c
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
 import type { ConversationService } from "../../modules/conversations/application/conversation-service.js";
+import type { TeamService } from "../../modules/team/application/team-service.js";
+import { handleSignInRequest, type SignInRoutes } from "./auth-routes.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
 import type { CampaignAudienceInput } from "../../modules/campaigns/application/campaign-authoring.js";
 import type { CampaignMessage, TemplateVariable } from "../../modules/campaigns/domain/personalization.js";
@@ -51,6 +53,9 @@ export type ApiDependencies = {
   senders?: Pick<SenderDirectory, "listActive">;
   accountEvents?: Pick<AccountEventLog, "listRecent">;
   conversations?: Pick<ConversationService, "list" | "get">;
+  team?: Pick<TeamService, "list" | "invite" | "changeRole" | "deactivate" | "describe">;
+  /** Absent when Google sign-in is not configured. */
+  signIn?: SignInRoutes;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -77,6 +82,8 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       return json(result, result.ready ? 200 : 503);
     }
     if (url.pathname === "/webhooks/whatsapp" && dependencies.webhook) return dependencies.webhook.handle(request);
+    const signInResponse = await handleSignInRequest(request, url, dependencies.signIn);
+    if (signInResponse) return signInResponse;
     const context = await dependencies.authenticator.authenticate(request);
     if (dependencies.rateLimiter && !(await dependencies.rateLimiter.allow(context.userId))) {
       return json({ error: "Rate limit exceeded" }, 429);
@@ -189,6 +196,11 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
     if (request.method === "GET" && url.pathname === "/api/v1/operations/account-events" && dependencies.accountEvents) {
       return json({ events: await dependencies.accountEvents.listRecent(context, paginationValue(url, "limit", 20)) });
+    }
+
+    if (dependencies.team) {
+      const teamResponse = await handleTeamRequest(request, url, context, dependencies.team);
+      if (teamResponse) return teamResponse;
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/conversations" && dependencies.conversations) {
@@ -358,6 +370,22 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     if (message.includes("Invalid") || message.includes("required") || message.includes("E.164") || message.includes("future")) return json({ error: message }, 400);
     return json({ error: message }, 422);
   }
+}
+
+async function handleTeamRequest(request: Request, url: URL, context: AuthorizationContext, team: NonNullable<ApiDependencies["team"]>): Promise<Response | undefined> {
+  if (request.method === "GET" && url.pathname === "/api/v1/auth/session") return json(await team.describe(context));
+  if (request.method === "GET" && url.pathname === "/api/v1/team") return json({ members: await team.list(context) });
+  if (request.method === "POST" && url.pathname === "/api/v1/team") {
+    const { email, role } = await parseJson(request);
+    if (typeof email !== "string" || typeof role !== "string") return json({ error: "email and role are required" }, 400);
+    return json(await team.invite(context, { email, role }), 201);
+  }
+  const [, memberId, action] = url.pathname.match(/^\/api\/v1\/team\/([^/]+)(\/deactivate)?$/) ?? [];
+  if (!memberId) return undefined;
+  if (request.method === "POST" && action) return json(await team.deactivate(context, memberId));
+  if (request.method !== "PATCH" || action) return undefined;
+  const { role } = await parseJson(request);
+  return typeof role === "string" ? json(await team.changeRole(context, memberId, role)) : json({ error: "role is required" }, 400);
 }
 
 function analyticsFilter(url: URL): AnalyticsFilter {

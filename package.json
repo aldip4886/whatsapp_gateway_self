@@ -14,6 +14,7 @@
     "db:drift": "prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code",
     "db:seed:dev": "tsx scripts/dev-seed.ts",
     "sender:register": "tsx scripts/register-sender.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
     "start:api": "tsx src/api/main.ts",
     "start:worker": "tsx src/workers/main.ts"
   },
@@ -28,6 +29,7 @@
     "@prisma/client": "^6.16.2",
     "bullmq": "^6.7.10",
     "ioredis": "^6.1.1",
+    "jose": "^6.3.1",
     "xlsx": "^0.18.5"
   }
 }

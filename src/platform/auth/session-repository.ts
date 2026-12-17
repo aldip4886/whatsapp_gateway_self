@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PlatformRole } from "./rbac.js";
+import { PLATFORM_ROLES, type PlatformRole } from "./rbac.js";
 import type { SessionRecord, SessionStore } from "./session.js";
 
 type AdminSessionClient = {
@@ -40,8 +40,7 @@ export class PrismaSessionStore implements SessionStore {
 }
 
 function parseRoles(value: unknown): readonly PlatformRole[] {
-  const validRoles: readonly PlatformRole[] = ["SUPER_ADMIN", "ADMIN", "CAMPAIGN_MANAGER", "ANALYST", "API_USER"];
-  if (!Array.isArray(value) || value.some((role) => typeof role !== "string" || !validRoles.includes(role as PlatformRole))) {
+  if (!Array.isArray(value) || value.some((role) => typeof role !== "string" || !PLATFORM_ROLES.includes(role as PlatformRole))) {
     throw new Error("Invalid session roles.");
   }
   return value as PlatformRole[];

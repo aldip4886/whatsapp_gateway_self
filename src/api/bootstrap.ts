@@ -47,6 +47,12 @@ import { AccountEventLog } from "../modules/whatsapp/application/account-event-l
 import { PrismaAccountEventRepository } from "../adapters/database/account-event-repository.js";
 import { ConversationService } from "../modules/conversations/application/conversation-service.js";
 import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
+import { GoogleIdentityProvider, type GoogleSignInConfig } from "../adapters/google/google-identity.js";
+import { PrismaSignInStore } from "../adapters/database/sign-in-store.js";
+import { PrismaTeamRepository } from "../adapters/database/team-repository.js";
+import { SignInService } from "../modules/team/application/sign-in-service.js";
+import { TeamService } from "../modules/team/application/team-service.js";
+import type { SignInRoutes } from "./v1/auth-routes.js";
 import { PrismaSenderRepository } from "../adapters/database/sender-repository.js";
 import { CampaignQueryService } from "../modules/campaigns/application/campaign-queries.js";
 import { PrismaCampaignQueryRepository } from "../adapters/database/campaign-query-repository.js";
@@ -92,7 +98,26 @@ export function campaignDispatchDependencies(
   };
 }
 
-export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string; templateProvider?: { accessToken: string; apiVersion: string; businessAccountId: string } }): Application {
+const SIGN_IN_WINDOW_MS = 60_000;
+/** One sign-in takes two requests. The total also holds when a caller pretends to be many clients. */
+const SIGN_IN_REQUESTS_PER_CLIENT = 20;
+const SIGN_IN_REQUESTS_IN_TOTAL = 120;
+
+function googleSignInRoutes(database: DatabaseClient, config: GoogleSignInConfig, preferredSenderId: string | undefined): SignInRoutes {
+  const total = new InMemoryRateLimiter(SIGN_IN_REQUESTS_IN_TOTAL, SIGN_IN_WINDOW_MS);
+  const perClient = new InMemoryRateLimiter(SIGN_IN_REQUESTS_PER_CLIENT, SIGN_IN_WINDOW_MS);
+  return {
+    service: new SignInService({
+      provider: new GoogleIdentityProvider(config),
+      store: new PrismaSignInStore(database),
+      ...(preferredSenderId ? { preferredSenderId } : {}),
+    }),
+    secureCookies: config.redirectUrl.startsWith("https:"),
+    limiter: { allow: async (client) => await perClient.allow(client) && await total.allow("all") },
+  };
+}
+
+export function createApplication(options: { databaseUrl?: string; redisUrl: string; webhookVerifyToken: string; webhookAppSecret: string; campaignApprovalThreshold?: number; activeSenderId?: string; templateProvider?: { accessToken: string; apiVersion: string; businessAccountId: string }; googleSignIn?: GoogleSignInConfig }): Application {
   if (options.databaseUrl) process.env.DATABASE_URL = options.databaseUrl;
   const database = createDatabaseClient();
   const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
@@ -146,6 +171,8 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     senders: new SenderDirectory(new PrismaSenderRepository(database)),
     accountEvents: new AccountEventLog(new PrismaAccountEventRepository(database)),
     conversations: new ConversationService(new PrismaConversationRepository(database)),
+    team: new TeamService(new PrismaTeamRepository(database)),
+    ...(options.googleSignIn ? { signIn: googleSignInRoutes(database, options.googleSignIn, options.activeSenderId) } : {}),
     health: new HealthChecks([
       { name: "database", check: async () => { await database.$queryRaw`SELECT 1`; } },
       { name: "redis", check: async () => { await queue.ping(); } },

@@ -14,6 +14,7 @@ export function createApiServer(dependencies: ApiDependencies): Server {
         if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
       }
       headers.set("x-request-id", requestId);
+      headers.set("x-client-address", clientAddress(incoming));
       const request = new Request(`http://${incoming.headers.host ?? "localhost"}${incoming.url ?? "/"}`, {
         method: incoming.method ?? "GET",
         headers,
@@ -22,6 +23,8 @@ export function createApiServer(dependencies: ApiDependencies): Server {
       const response = await handleApiRequest(request, dependencies);
       outgoing.statusCode = response.status;
       response.headers.forEach((value, key) => outgoing.setHeader(key, value));
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length > 0) outgoing.setHeader("set-cookie", cookies);
       outgoing.setHeader("x-request-id", requestId);
       outgoing.end(await response.text());
     } catch (error) {
@@ -37,6 +40,17 @@ export function createApiServer(dependencies: ApiDependencies): Server {
       outgoing.end(JSON.stringify({ error: "Internal server error" }));
     }
   });
+}
+
+/**
+ * Who is calling, for rate limits. Only a proxy on this machine, such as the web
+ * app, may name another address, and only the entry it added itself is used.
+ */
+function clientAddress(request: IncomingMessage): string {
+  const address = (request.socket.remoteAddress ?? "unknown").replace(/^::ffff:/, "");
+  if (address !== "127.0.0.1" && address !== "::1") return address;
+  const forwarded = request.headers["x-forwarded-for"];
+  return (Array.isArray(forwarded) ? forwarded.join(",") : forwarded)?.split(",").at(-1)?.trim() || address;
 }
 
 function readBody(request: IncomingMessage): Promise<string> {

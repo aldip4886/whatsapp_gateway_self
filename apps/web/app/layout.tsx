@@ -1,16 +1,11 @@
 import { AccountAlerts } from "./account-alerts";
+import { MainNavigation } from "./main-navigation";
 
 export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="id">
       <body>
-        <nav aria-label="Navigasi utama" style={{ display: "flex", gap: 16, maxWidth: 960, margin: "16px auto 0", fontFamily: "system-ui" }}>
-          <a href="/">Import kontak</a>
-          <a href="/participants">Daftar peserta</a>
-          <a href="/campaigns">Campaign</a>
-          <a href="/segments">Segment</a>
-          <a href="/templates">Katalog template</a>
-        </nav>
+        <MainNavigation />
         <AccountAlerts />
         {children}
       </body>
