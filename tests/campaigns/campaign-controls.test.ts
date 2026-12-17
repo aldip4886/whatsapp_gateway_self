@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CampaignControls } from "../../src/modules/campaigns/application/campaign-controls.js";
 import { HealthChecks } from "../../src/platform/health.js";
 
@@ -62,6 +62,48 @@ describe("CampaignControls", () => {
 
     expect(scheduledFor).toEqual(target);
     expect(events).toContainEqual(expect.objectContaining({ type: "campaign.scheduled" }));
+  });
+
+  describe("resume", () => {
+    const manager = { userId: "manager-1", organizationId: "org-1", roles: ["CAMPAIGN_MANAGER"] as const };
+    function pausedCampaign(progress: { scheduledAt: Date | null; queuedRecipientCount: number }) {
+      const transition = vi.fn(async () => {});
+      const controls = new CampaignControls(
+        { get: async () => ({ id: "campaign-1", organizationId: "org-1", state: "PAUSED" as const, ...progress }), transition },
+        { record: async () => {} },
+      );
+      return { controls, transition };
+    }
+
+    it("returns a campaign paused before its start to SCHEDULED", async () => {
+      const { controls, transition } = pausedCampaign({ scheduledAt: new Date("2026-12-20T03:00:00.000Z"), queuedRecipientCount: 0 });
+
+      await expect(controls.resumeAuthorized(manager, "campaign-1")).resolves.toBe("SCHEDULED");
+      expect(transition).toHaveBeenCalledWith("campaign-1", "PAUSED", "SCHEDULED");
+    });
+
+    it("returns a campaign paused while sending to RUNNING", async () => {
+      const { controls, transition } = pausedCampaign({ scheduledAt: new Date("2026-12-01T03:00:00.000Z"), queuedRecipientCount: 5 });
+
+      await expect(controls.resumeAuthorized(manager, "campaign-1")).resolves.toBe("RUNNING");
+      expect(transition).toHaveBeenCalledWith("campaign-1", "PAUSED", "RUNNING");
+    });
+
+    it("rejects resuming a campaign that is not paused", async () => {
+      const controls = new CampaignControls(
+        { get: async () => ({ id: "campaign-1", organizationId: "org-1", state: "QUEUED" as const }), transition: async () => {} },
+        { record: async () => {} },
+      );
+
+      await expect(controls.resumeAuthorized(manager, "campaign-1")).rejects.toMatchObject({ code: "INVALID_CAMPAIGN_TRANSITION" });
+    });
+
+    it("requires write permission and the same organization", async () => {
+      const { controls } = pausedCampaign({ scheduledAt: null, queuedRecipientCount: 1 });
+
+      await expect(controls.resumeAuthorized({ ...manager, roles: ["ANALYST"] }, "campaign-1")).rejects.toThrow("Permission denied");
+      await expect(controls.resumeAuthorized({ ...manager, organizationId: "org-2" }, "campaign-1")).rejects.toMatchObject({ code: "CAMPAIGN_NOT_FOUND" });
+    });
   });
 });
 

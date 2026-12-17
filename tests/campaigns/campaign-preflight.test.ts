@@ -44,7 +44,17 @@ describe("CampaignPreflight", () => {
     });
   });
 
-  it("rejects an ineligible recipient before dispatch", async () => {
+  it("accepts a campaign while at least one recipient is still eligible", async () => {
+    const two = [...recipients, { recipientSnapshotId: "snapshot-2", recipientId: "contact-2", phoneE164: "+628120000002" }];
+    const preflight = createHarness({
+      recipients: { list: async () => two },
+      consent: { check: async ({ recipientId }) => recipientId === "contact-2" ? { eligible: true } : { eligible: false, reason: "SUPPRESSED" } },
+    });
+
+    await expect(preflight.validate("campaign-1")).resolves.toMatchObject({ recipients: two });
+  });
+
+  it("rejects a campaign without any eligible recipient", async () => {
     const preflight = createHarness({
       consent: { check: async () => ({ eligible: false, reason: "SUPPRESSED" }) },
     });

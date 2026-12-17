@@ -253,6 +253,16 @@ describe("v1 API router", () => {
     await expect(response.json()).resolves.toEqual(senders);
   });
 
+  it("reports the state a resumed campaign returns to", async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/v1/campaigns/campaign-1/resume", { method: "POST" }), {
+      ...dependencies(),
+      campaigns: { resumeCampaign: async () => "SCHEDULED" } as never,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ campaignId: "campaign-1", state: "SCHEDULED" });
+  });
+
   it("lists recent WhatsApp account events with an optional limit", async () => {
     let requestedLimit: unknown;
     const events = [{ id: "event-1", wabaProviderAccountId: "meta-waba-1", field: "account_update", event: "ACCOUNT_RESTRICTION", details: {}, occurredAt: "2026-12-16T09:00:00.000Z" }];

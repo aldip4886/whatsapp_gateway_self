@@ -106,4 +106,24 @@ describe("CampaignDispatch", () => {
     ).rejects.toMatchObject({ code: "DUPLICATE_RECIPIENT_SNAPSHOT" });
     expect(harness.jobs).toHaveLength(0);
   });
+
+  it("counts a recipient queued by an interrupted start even after they opt out", async () => {
+    const enqueued: string[] = [];
+    const dispatch = new CampaignDispatch({
+      eligibility: { isSuppressed: async ({ recipientId }) => recipientId !== "contact-3" },
+      queue: {
+        enqueue: async (job) => { enqueued.push(job.recipientId); },
+        isQueued: async (idempotencyKey) => idempotencyKey === "campaign-1:snapshot-1",
+      },
+      audit: { record: async () => {} },
+    });
+
+    // contact-1 already has a job, so it will settle and must be part of the total.
+    await expect(dispatch.dispatch({
+      campaignId: "campaign-1", organizationId: "org-1", senderId: "sender-1", approvalThreshold: 1000, approved: false,
+      message: { kind: "text", body: "Hello" },
+      recipients: ["1", "2", "3"].map((n) => ({ recipientSnapshotId: `snapshot-${n}`, recipientId: `contact-${n}`, phoneE164: `+62812000000${n}` })),
+    })).resolves.toEqual({ campaignId: "campaign-1", queued: 2, suppressed: 1 });
+    expect(enqueued).toEqual(["contact-3"]);
+  });
 });
