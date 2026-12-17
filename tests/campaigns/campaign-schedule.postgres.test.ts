@@ -59,6 +59,18 @@ describe.skipIf(!url)("campaign schedule claims on PostgreSQL", () => {
     await expect(store.claimNext({ now, interruptedBefore })).resolves.toBeNull();
   });
 
+  it("records the start time of a manual send, so an interrupted one can be finished", async () => {
+    const draft = await create({ state: "DRAFT" });
+    const future = await create({ state: "SCHEDULED", scheduledAt: new Date("2030-01-01T00:00:00.000Z") });
+    const store = new PrismaCampaignStateStore(first);
+    await store.transition(draft.id, "DRAFT", "QUEUED");
+    await store.transition(future.id, "SCHEDULED", "QUEUED");
+
+    const later = new Date(Date.now() + 10 * 60_000);
+    const recovered = [await store.claimNext({ now: later, interruptedBefore: later }), await store.claimNext({ now: later, interruptedBefore: later })];
+    expect(recovered.map((claim) => claim?.id).sort()).toEqual([draft.id, future.id].sort());
+  });
+
   it("stores the failure reason only while the campaign is being started", async () => {
     const queued = await create({ state: "QUEUED", scheduledAt: minutes(-1) });
     const cancelled = await create({ state: "CANCELLED", scheduledAt: minutes(-1) });
