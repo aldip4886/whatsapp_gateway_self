@@ -42,7 +42,7 @@ describe.skipIf(!url)("conversations on PostgreSQL", () => {
     return rest;
   };
   const conversations = () => database.conversation.findMany({ where: { organizationId }, include: { messages: { orderBy: { occurredAt: "asc" } } } });
-  const firstPage = () => store.list(organizationId, { page: 1, limit: 10 });
+  const firstPage = () => store.list(organizationId, { page: 1, limit: 10, view: "all" });
   const thread = (conversationId: string) =>
     new ConversationService(store).get({ userId: "user", organizationId, roles: ["ADMIN"] }, conversationId, {});
 
@@ -242,7 +242,7 @@ describe.skipIf(!url)("conversations on PostgreSQL", () => {
     await store.storeInbound(message({ phoneE164 }));
     const [conversation] = await conversations();
 
-    await expect(store.list(randomUUID(), { page: 1, limit: 10 })).resolves.toEqual({ conversations: [], total: 0 });
+    await expect(store.list(randomUUID(), { page: 1, limit: 10, view: "all" })).resolves.toEqual({ conversations: [], total: 0 });
     await expect(store.find(randomUUID(), conversation!.id)).resolves.toBeNull();
   });
 

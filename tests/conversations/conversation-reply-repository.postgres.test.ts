@@ -47,7 +47,7 @@ describe.skipIf(!url)("conversation replies on PostgreSQL", () => {
   const status = (value: NormalizedStatusEvent["status"], providerMessageId: string, errorCode?: number): NormalizedStatusEvent =>
     ({ status: value, providerMessageId, occurredAt: new Date(), ...(errorCode ? { errorCode } : {}) });
   const summary = async () => (await conversations.find(organizationId, conversationId))!;
-  const search = async (text: string) => (await conversations.list(organizationId, { page: 1, limit: 10, search: text })).total;
+  const search = async (text: string) => (await conversations.list(organizationId, { page: 1, limit: 10, view: "all", search: text })).total;
 
   it("creates one reply for requests with the same key at the same time", async () => {
     const reply = newReply();

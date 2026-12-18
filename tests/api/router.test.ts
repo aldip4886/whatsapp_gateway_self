@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ReplyRefusedError } from "../../src/modules/conversations/application/reply-service.js";
+import { AssignmentChangedError } from "../../src/modules/conversations/application/assignment-service.js";
 import { handleApiRequest, type ApiDependencies } from "../../src/api/v1/router.js";
 import type { AuthorizationContext } from "../../src/platform/auth/rbac.js";
 import type { ContactInput } from "../../src/modules/contacts/domain/contact.js";
@@ -334,6 +335,30 @@ describe("v1 API router", () => {
     expect((await get("?page=x")).status).toBe(400);
     await get("?query=budi");
     expect(calls.at(-1)).toEqual({ page: 1, limit: 25, search: "budi" });
+    await get("?view=mine");
+    expect(calls.at(-1)).toEqual({ page: 1, limit: 25, view: "mine" });
+  });
+
+  it("assigns, resolves and lists the members who can take conversations", async () => {
+    const assign = vi.fn(async (_context: AuthorizationContext, _id: string, _input: unknown) => ({ assignee: { id: "m-1", name: "Ani" } }));
+    const setStatus = vi.fn(async () => undefined);
+    const listAssignees = vi.fn(async () => [{ id: "m-1", name: "Ani" }]);
+    const api = { ...dependencies(), assignments: { assign, setStatus, listAssignees } as never };
+    const post = (path: string, body: unknown) => handleApiRequest(new Request(`http://localhost/api/v1/conversations/c-1/${path}`, { method: "POST", body: JSON.stringify(body) }), api);
+
+    await expect((await post("assignment", { assigneeId: "m-1", expectedAssigneeId: null })).json()).resolves.toEqual({ assignee: { id: "m-1", name: "Ani" } });
+    expect(assign.mock.calls.map(([, id, input]) => [id, input])).toEqual([["c-1", { assigneeId: "m-1", expectedAssigneeId: null }]]);
+    for (const body of [{ assigneeId: "m-1" }, { expectedAssigneeId: null }, { assigneeId: 1, expectedAssigneeId: null }]) expect((await post("assignment", body)).status).toBe(400);
+
+    assign.mockRejectedValueOnce(new AssignmentChangedError({ id: "m-2", name: "Budi" }));
+    const stale = await post("assignment", { assigneeId: "m-1", expectedAssigneeId: null });
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({ code: "ASSIGNMENT_CHANGED", assignee: { id: "m-2", name: "Budi" } });
+
+    expect((await post("status", { status: "RESOLVED" })).status).toBe(204);
+    expect((await post("status", {})).status).toBe(400);
+    expect(setStatus).toHaveBeenCalledOnce();
+    await expect((await handleApiRequest(new Request("http://localhost/api/v1/conversation-assignees"), api)).json()).resolves.toEqual({ members: [{ id: "m-1", name: "Ani" }] });
   });
 
   it("accepts replies and read marks, and explains a refused reply with a code", async () => {

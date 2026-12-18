@@ -18,6 +18,9 @@ const summary: ConversationSummary = {
   inboundCount: 3,
   unreadCount: 1,
   lastMessage: null,
+  status: "OPEN",
+  assignee: null,
+  waitingSince: null,
 };
 const inbound = (suffix: number, second: number): StoredInboundMessage =>
   ({ id: id(suffix), kind: "TEXT", providerType: "text", text: `in-${suffix}`, media: null, occurredAt: at(second) });
@@ -69,7 +72,7 @@ describe("ConversationService", () => {
     const store = repository();
 
     await expect(new ConversationService(store).list(context("ADMIN"), { page: 2, limit: 10 })).resolves.toEqual({ conversations: [summary], total: 1, page: 2, limit: 10 });
-    expect(store.list).toHaveBeenCalledWith("org-1", { page: 2, limit: 10 });
+    expect(store.list).toHaveBeenCalledWith("org-1", { page: 2, limit: 10, view: "all" });
   });
 
   it("refuses pages, limits and cursors that are not valid", async () => {
@@ -128,7 +131,20 @@ describe("ConversationService", () => {
     for (const count of [-1, 1.5, Number.NaN, 2 ** 31]) await expect(service.markRead(context("AGENT"), conversationId, count)).rejects.toThrow("Invalid count");
     await expect(service.markRead(context("ANALYST"), conversationId, 3)).rejects.toThrow("Permission denied");
     await service.list(context("AGENT"), { search: "  budi " });
-    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, search: "budi" });
+    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, view: "all", search: "budi" });
+  });
+
+  it("filters by view, and shows nobody's own conversations to callers who are not members", async () => {
+    const store = repository();
+    const service = new ConversationService(store);
+    const member = { userId: "00000000-0000-4000-8000-000000000001", organizationId: "org-1", roles: ["AGENT"] } satisfies AuthorizationContext;
+    await service.list(member, { view: "mine" });
+    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, view: "mine", memberId: member.userId });
+    await service.list(member, { view: "waiting" });
+    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, view: "waiting" });
+    await expect(service.list(context("ADMIN"), { view: "mine" })).resolves.toEqual({ conversations: [], total: 0, page: 1, limit: 25 });
+    expect(store.list).toHaveBeenCalledTimes(2);
+    await expect(service.list(member, { view: "closed" })).rejects.toThrow("Invalid view");
   });
 
   it("shows templates with the recipient's values, media, and failures", async () => {

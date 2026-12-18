@@ -1,8 +1,10 @@
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import { ReplyError, getThread, listConversations, markRead, sendReply, type ThreadMessage } from "../../apps/web/lib/inbox-api.js";
 import {
-  conversationTitle, createReplyKeys, failureOf, failureText, kindLabel, mergeMessages, previewText, remainingText, replyFromTemplate, replyFromText, templateText,
+  AssignmentError, ReplyError, assignConversation, getThread, listAssignees, listConversations, markRead, sendReply, setConversationStatus, type ThreadMessage,
+} from "../../apps/web/lib/inbox-api.js";
+import {
+  CONVERSATION_VIEWS, conversationTitle, createReplyKeys, ownerText, failureOf, failureText, kindLabel, mergeMessages, previewText, remainingText, replyFromTemplate, replyFromText, templateText,
 } from "../../apps/web/lib/inbox-view.js";
 
 const message = (id: string, second: number, overrides: Partial<ThreadMessage> = {}): ThreadMessage =>
@@ -37,10 +39,11 @@ describe("inbox API client", () => {
     const fetcher = answering({});
     await listConversations({ search: " budi & co ", page: 2 }, fetcher);
     await listConversations({ search: "", page: 1 }, fetcher);
+    await listConversations({ search: "", page: 1, view: "waiting" }, fetcher);
     await getThread("c/1", "12_ab", fetcher);
     await markRead("c1", 4, fetcher).catch(() => undefined);
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      "/api/v1/conversations?page=2&query=budi+%26+co", "/api/v1/conversations?page=1", "/api/v1/conversations/c%2F1?before=12_ab", "/api/v1/conversations/c1/read",
+      "/api/v1/conversations?page=2&query=budi+%26+co", "/api/v1/conversations?page=1", "/api/v1/conversations?page=1&view=waiting", "/api/v1/conversations/c%2F1?before=12_ab", "/api/v1/conversations/c1/read",
     ]);
   });
 
@@ -51,9 +54,32 @@ describe("inbox API client", () => {
     expect(refused).toBeInstanceOf(ReplyError);
     expect(refused).toMatchObject({ code: "WINDOW_CLOSED" });
   });
+
+  it("assigns with the owner that was seen, and reports who took it first", async () => {
+    const fetcher = answering({ assignee: { id: "m1", name: "Ani" } });
+    await expect(assignConversation("c1", { assigneeId: "m1", expectedAssigneeId: null }, fetcher)).resolves.toEqual({ id: "m1", name: "Ani" });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/conversations/c1/assignment");
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({ assigneeId: "m1", expectedAssigneeId: null });
+    const taken = await assignConversation("c1", { assigneeId: "m1", expectedAssigneeId: null }, answering({ error: "changed", code: "ASSIGNMENT_CHANGED", assignee: { id: "m2", name: "Budi" } }, 409)).catch((cause: unknown) => cause);
+    expect(taken).toBeInstanceOf(AssignmentError);
+    expect(taken).toMatchObject({ assignee: { id: "m2", name: "Budi" }, message: "Percakapan ini sudah ditangani Budi." });
+
+    const status = answering(null, 204);
+    await setConversationStatus("c1", "RESOLVED", status);
+    expect(JSON.parse(String(status.mock.calls[0]?.[1]?.body))).toEqual({ status: "RESOLVED" });
+    await expect(listAssignees(answering({ members: [{ id: "m1", name: "Ani" }] }))).resolves.toEqual([{ id: "m1", name: "Ani" }]);
+  });
 });
 
 describe("inbox view", () => {
+  it("names the owner from the reader's point of view, and offers every view", () => {
+    expect(ownerText(null, "m1")).toBe("Belum ada yang menangani");
+    expect(ownerText({ id: "m1", name: "Ani" }, "m1")).toBe("Ditangani Anda");
+    expect(ownerText({ id: "m2", name: "Budi" }, "m1")).toBe("Ditangani Budi");
+    expect(ownerText({ id: "m2", name: null }, "m1")).toBe("Ditangani anggota tim");
+    expect(CONVERSATION_VIEWS.map(({ value }) => value)).toEqual(["all", "unassigned", "mine", "waiting", "resolved"]);
+  });
+
   it("names a conversation by the contact, then the profile, then the number", () => {
     const contact = { id: "1", phoneE164: "+62812", name: "Ani" };
     expect(conversationTitle({ contact, profileName: "x" })).toBe("Ani");
