@@ -337,6 +337,31 @@ describe("v1 API router", () => {
     expect(calls.at(-1)).toEqual({ page: 1, limit: 25, search: "budi" });
     await get("?view=mine");
     expect(calls.at(-1)).toEqual({ page: 1, limit: 25, view: "mine" });
+    await get("?label=tag-1");
+    expect(calls.at(-1)).toEqual({ page: 1, limit: 25, label: "tag-1" });
+  });
+
+  it("shows the contact panel, changes labels and adds notes", async () => {
+    const panel = vi.fn(async () => ({ conversationId: "c-1", labels: [] }));
+    const addLabel = vi.fn(async (_context: AuthorizationContext, _id: string, _name: string) => ({ labels: [{ id: "t-1", name: "VIP" }] }));
+    const removeLabel = vi.fn(async (_context: AuthorizationContext, _id: string, _tagId: string) => ({ labels: [] }));
+    const addNote = vi.fn(async (_context: AuthorizationContext, _id: string, text: string) => ({ id: "n-1", text }));
+    const listLabels = vi.fn(async () => [{ id: "t-1", name: "VIP" }]);
+    const api = { ...dependencies(), conversationContext: { panel, addLabel, removeLabel, addNote, listLabels } as never };
+    const call = (method: string, path: string, body?: unknown) =>
+      handleApiRequest(new Request(`http://localhost/api/v1/${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), api);
+
+    await expect((await call("GET", "conversations/c-1/contact")).json()).resolves.toEqual({ conversationId: "c-1", labels: [] });
+    await expect((await call("POST", "conversations/c-1/labels", { name: "VIP" })).json()).resolves.toEqual({ labels: [{ id: "t-1", name: "VIP" }] });
+    expect((await call("POST", "conversations/c-1/labels", {})).status).toBe(400);
+    await expect((await call("DELETE", "conversations/c-1/labels/t-1")).json()).resolves.toEqual({ labels: [] });
+    const created = await call("POST", "conversations/c-1/notes", { text: "Sudah ditelepon" });
+    expect(created.status).toBe(201);
+    expect((await call("POST", "conversations/c-1/notes", { text: 1 })).status).toBe(400);
+    await expect((await call("GET", "conversation-labels")).json()).resolves.toEqual({ labels: [{ id: "t-1", name: "VIP" }] });
+    expect(addLabel.mock.calls.map(([, id, name]) => [id, name])).toEqual([["c-1", "VIP"]]);
+    expect(removeLabel.mock.calls.map(([, id, tagId]) => [id, tagId])).toEqual([["c-1", "t-1"]]);
+    expect(addNote.mock.calls.map(([, id, text]) => [id, text])).toEqual([["c-1", "Sudah ditelepon"]]);
   });
 
   it("assigns, resolves and lists the members who can take conversations", async () => {

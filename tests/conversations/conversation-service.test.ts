@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ConversationService } from "../../src/modules/conversations/application/conversation-service.js";
 import type { CampaignThreadMessage, ConversationRepository, ConversationSummary, StoredInboundMessage } from "../../src/modules/conversations/domain/conversation.js";
+import type { ConversationNote } from "../../src/modules/conversations/domain/context.js";
 import type { ConversationReply } from "../../src/modules/conversations/domain/reply.js";
 import type { AuthorizationContext, PlatformRole } from "../../src/platform/auth/rbac.js";
 
@@ -21,6 +22,7 @@ const summary: ConversationSummary = {
   status: "OPEN",
   assignee: null,
   waitingSince: null,
+  labels: [],
 };
 const inbound = (suffix: number, second: number): StoredInboundMessage =>
   ({ id: id(suffix), kind: "TEXT", providerType: "text", text: `in-${suffix}`, media: null, occurredAt: at(second) });
@@ -39,7 +41,10 @@ const reply = (suffix: number, second: number): ConversationReply =>
   ({ id: id(suffix), kind: "TEXT", text: "Baik", templateName: null, status: "SENT", failureCode: null, author: { id: "agent-1", name: "Ani" }, occurredAt: at(second) });
 
 /** Applies the cursor and limit like the database does. */
-function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: CampaignThreadMessage[] = [], replyRows: ConversationReply[] = []) {
+const note = (suffix: number, second: number): ConversationNote =>
+  ({ id: id(suffix), text: "Sudah ditelepon", author: { id: "agent-1", name: "Ani" }, occurredAt: at(second) });
+
+function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: CampaignThreadMessage[] = [], replyRows: ConversationReply[] = [], noteRows: ConversationNote[] = []) {
   type Query = { before?: { occurredAt: Date; id: string }; limit: number };
   const page = <Row extends { id: string; occurredAt: Date }>(rows: Row[]) => async (_conversation: unknown, { before, limit }: Query) =>
     rows
@@ -51,6 +56,7 @@ function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: Camp
     find: vi.fn(async (organizationId: string, wanted: string) => organizationId === "org-1" && wanted === conversationId ? summary : null),
     listInbound: vi.fn(page(inboundRows)),
     listReplies: vi.fn(page(replyRows)),
+    listNotes: vi.fn(page(noteRows)),
     markRead: vi.fn(async () => undefined),
     listCampaignMessages: vi.fn(page(campaignRows)),
   } satisfies ConversationRepository;
@@ -103,8 +109,17 @@ describe("ConversationService", () => {
     expect(nextCursor).toBeNull();
   });
 
+  it("shows internal notes in the history with their author, apart from messages", async () => {
+    const service = new ConversationService(repository([inbound(1, 1)], [], [reply(2, 3)], [note(3, 2)]));
+
+    const { messages } = await service.get(context("AGENT"), conversationId, {});
+
+    expect(messages.map(({ direction }) => direction)).toEqual(["OUTBOUND", "NOTE", "INBOUND"]);
+    expect(messages[1]).toEqual({ id: id(3), direction: "NOTE", text: "Sudah ditelepon", author: { id: "agent-1", name: "Ani" }, occurredAt: at(2) });
+  });
+
   it("walks through every message once, also when times are equal", async () => {
-    const service = new ConversationService(repository([inbound(1, 1), inbound(2, 1), inbound(5, 2)], [campaign(3, 1), campaign(4, 1), campaign(6, 0)], [reply(7, 1)]));
+    const service = new ConversationService(repository([inbound(1, 1), inbound(2, 1), inbound(5, 2)], [campaign(3, 1), campaign(4, 1), campaign(6, 0)], [reply(7, 1)], [note(8, 0)]));
     const seen: string[] = [];
     let before: string | undefined;
     do {
@@ -113,7 +128,7 @@ describe("ConversationService", () => {
       before = page.nextCursor ?? undefined;
     } while (before);
 
-    expect(seen).toEqual([5, 7, 4, 3, 2, 1, 6].map(id));
+    expect(seen).toEqual([5, 7, 4, 3, 2, 1, 8, 6].map(id));
   });
 
   it("says how long free text can still be sent", async () => {
@@ -145,6 +160,15 @@ describe("ConversationService", () => {
     await expect(service.list(context("ADMIN"), { view: "mine" })).resolves.toEqual({ conversations: [], total: 0, page: 1, limit: 25 });
     expect(store.list).toHaveBeenCalledTimes(2);
     await expect(service.list(member, { view: "closed" })).rejects.toThrow("Invalid view");
+  });
+
+  it("filters by label, and refuses a label that is not an ID", async () => {
+    const store = repository();
+    const service = new ConversationService(store);
+    const label = "00000000-0000-4000-8000-0000000000BB";
+    await service.list(context("AGENT"), { view: "waiting", label });
+    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, view: "waiting", labelId: label.toLowerCase() });
+    await expect(service.list(context("AGENT"), { label: "vip" })).rejects.toThrow("Invalid label");
   });
 
   it("shows templates with the recipient's values, media, and failures", async () => {
