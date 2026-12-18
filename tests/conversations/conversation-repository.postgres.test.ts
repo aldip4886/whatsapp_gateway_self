@@ -254,14 +254,16 @@ describe.skipIf(!url)("conversations on PostgreSQL", () => {
     await store.storeInbound(message({ phoneE164: "+6281200000002", occurredAt: old }));
     await store.storeInbound(message({ phoneE164, text: "lama", occurredAt: old }));
     await store.storeInbound(message({ phoneE164, text: "baru", occurredAt: recent }));
+    const expiring = await database.conversation.findFirstOrThrow({ where: { organizationId, contact: { phoneE164: "+6281200000002" } } });
+    await database.conversationReply.create({ data: { conversationId: expiring.id, organizationId, key: randomUUID(), authorId: randomUUID(), message: { kind: "text", body: "lama" }, text: "lama", status: "SENT", createdAt: old } });
     const webhook = (receivedAt: Date) => database.webhookEvent.create({
       data: { provider: "whatsapp", providerEventId: randomUUID(), payload: { text: "rahasia" }, receivedAt, processedAt: receivedAt },
     });
     const oldWebhook = await webhook(old);
     const recentWebhook = await webhook(recent);
 
-    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 2, conversations: 1, webhookPayloads: 1 });
-    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 0, conversations: 0, webhookPayloads: 0 });
+    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 2, replies: 1, conversations: 1, webhookPayloads: 1 });
+    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 0, replies: 0, conversations: 0, webhookPayloads: 0 });
 
     expect(await conversations()).toMatchObject([{ messages: [{ text: "baru" }] }]);
     expect(await database.webhookEvent.findUnique({ where: { id: oldWebhook.id } })).toMatchObject({ payload: {}, providerEventId: oldWebhook.providerEventId });

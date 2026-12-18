@@ -29,10 +29,10 @@ describe("session API client", () => {
 
   it("shows each role only the pages it can use", () => {
     const pages = (role: PlatformRole) => navigationFor(permissionsOf({ userId: "u", organizationId: "o", roles: [role] })).map(({ href }) => href);
-    expect(pages("ADMIN")).toEqual(["/", "/participants", "/campaigns", "/segments", "/templates", "/team"]);
+    expect(pages("ADMIN")).toEqual(["/inbox", "/", "/participants", "/campaigns", "/segments", "/templates", "/team"]);
     expect(pages("CAMPAIGN_MANAGER")).not.toContain("/team");
     expect(pages("ANALYST")).toEqual(["/campaigns", "/segments", "/templates"]);
-    expect(pages("AGENT")).toEqual([]);
+    expect(pages("AGENT")).toEqual(["/inbox"]);
   });
 });
 

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ReplyRefusedError } from "../../src/modules/conversations/application/reply-service.js";
 import { handleApiRequest, type ApiDependencies } from "../../src/api/v1/router.js";
 import type { AuthorizationContext } from "../../src/platform/auth/rbac.js";
 import type { ContactInput } from "../../src/modules/contacts/domain/contact.js";
@@ -331,6 +332,32 @@ describe("v1 API router", () => {
     await expect((await get("/conversation-1?before=abc&limit=5")).json()).resolves.toMatchObject({ conversation: { id: "conversation-1" }, nextCursor: null });
     expect(calls).toEqual([{ page: 2, limit: 10 }, { id: "conversation-1", query: { before: "abc", limit: 5 } }]);
     expect((await get("?page=x")).status).toBe(400);
+    await get("?query=budi");
+    expect(calls.at(-1)).toEqual({ page: 1, limit: 25, search: "budi" });
+  });
+
+  it("accepts replies and read marks, and explains a refused reply with a code", async () => {
+    const send = vi.fn(async (_context: AuthorizationContext, _id: string, _input: unknown) => ({ id: "reply-1" }));
+    const markRead = vi.fn(async () => undefined);
+    const api = { ...dependencies(), replies: { send, listTemplates: async () => [] } as never, conversations: { markRead } as never };
+    const post = (path: string, body: unknown) => handleApiRequest(new Request(`http://localhost/api/v1/conversations/c-1/${path}`, { method: "POST", body: JSON.stringify(body) }), api);
+    const template = { kind: "template", templateId: "a", language: "id", variables: { "1": "x" } };
+
+    expect((await post("replies", { key: "k", message: { kind: "text", body: "Baik" } })).status).toBe(202);
+    expect((await post("replies", { key: "k", message: template })).status).toBe(202);
+    expect(send.mock.calls.map(([, id, input]) => [id, input])).toEqual([["c-1", { key: "k", message: { kind: "text", body: "Baik" } }], ["c-1", { key: "k", message: template }]]);
+    for (const body of [{ message: template }, { key: "k" }, { key: "k", message: { kind: "media", mediaType: "image", url: "https://x" } }, { key: "k", message: { ...template, variables: { "1": { field: "name" } } } }]) {
+      expect((await post("replies", body)).status).toBe(400);
+    }
+    expect((await post("read", { count: 3 })).status).toBe(204);
+    expect((await post("read", { count: "3" })).status).toBe(400);
+    expect(markRead).toHaveBeenCalledOnce();
+
+    send.mockRejectedValueOnce(new ReplyRefusedError("WINDOW_CLOSED"));
+    const refused = await post("replies", { key: "k", message: { kind: "text", body: "Baik" } });
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({ code: "WINDOW_CLOSED" });
+    await expect((await handleApiRequest(new Request("http://localhost/api/v1/reply-templates"), api)).json()).resolves.toEqual({ templates: [] });
   });
 
   it("rejects a non-numeric account event limit", async () => {

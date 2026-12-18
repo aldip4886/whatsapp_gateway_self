@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ConversationService } from "../../src/modules/conversations/application/conversation-service.js";
 import type { CampaignThreadMessage, ConversationRepository, ConversationSummary, StoredInboundMessage } from "../../src/modules/conversations/domain/conversation.js";
+import type { ConversationReply } from "../../src/modules/conversations/domain/reply.js";
 import type { AuthorizationContext, PlatformRole } from "../../src/platform/auth/rbac.js";
 
 const conversationId = "00000000-0000-4000-8000-0000000000aa";
@@ -14,6 +15,8 @@ const summary: ConversationSummary = {
   profileName: "Budi",
   lastMessageAt: at(9),
   lastInboundAt: at(9),
+  inboundCount: 3,
+  unreadCount: 1,
   lastMessage: null,
 };
 const inbound = (suffix: number, second: number): StoredInboundMessage =>
@@ -29,8 +32,11 @@ const campaign = (suffix: number, second: number, overrides: Partial<CampaignThr
   ...overrides,
 });
 
+const reply = (suffix: number, second: number): ConversationReply =>
+  ({ id: id(suffix), kind: "TEXT", text: "Baik", templateName: null, status: "SENT", failureCode: null, author: { id: "agent-1", name: "Ani" }, occurredAt: at(second) });
+
 /** Applies the cursor and limit like the database does. */
-function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: CampaignThreadMessage[] = []) {
+function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: CampaignThreadMessage[] = [], replyRows: ConversationReply[] = []) {
   type Query = { before?: { occurredAt: Date; id: string }; limit: number };
   const page = <Row extends { id: string; occurredAt: Date }>(rows: Row[]) => async (_conversation: unknown, { before, limit }: Query) =>
     rows
@@ -41,18 +47,20 @@ function repository(inboundRows: StoredInboundMessage[] = [], campaignRows: Camp
     list: vi.fn(async () => ({ conversations: [summary], total: 1 })),
     find: vi.fn(async (organizationId: string, wanted: string) => organizationId === "org-1" && wanted === conversationId ? summary : null),
     listInbound: vi.fn(page(inboundRows)),
+    listReplies: vi.fn(page(replyRows)),
+    markRead: vi.fn(async () => undefined),
     listCampaignMessages: vi.fn(page(campaignRows)),
   } satisfies ConversationRepository;
 }
 
 describe("ConversationService", () => {
-  it("needs conversation:read, which only administrators have so far", async () => {
+  it("needs conversation:read, which administrators and agents have", async () => {
     const service = new ConversationService(repository());
     for (const role of ["CAMPAIGN_MANAGER", "ANALYST", "API_USER"] as const) {
       await expect(service.list(context(role), {})).rejects.toThrow("Permission denied: conversation:read");
       await expect(service.get(context(role), conversationId, {})).rejects.toThrow("Permission denied: conversation:read");
     }
-    for (const role of ["ADMIN", "SUPER_ADMIN"] as const) {
+    for (const role of ["ADMIN", "SUPER_ADMIN", "AGENT"] as const) {
       await expect(service.list(context(role), {})).resolves.toMatchObject({ total: 1 });
     }
   });
@@ -93,7 +101,7 @@ describe("ConversationService", () => {
   });
 
   it("walks through every message once, also when times are equal", async () => {
-    const service = new ConversationService(repository([inbound(1, 1), inbound(2, 1), inbound(5, 2)], [campaign(3, 1), campaign(4, 1), campaign(6, 0)]));
+    const service = new ConversationService(repository([inbound(1, 1), inbound(2, 1), inbound(5, 2)], [campaign(3, 1), campaign(4, 1), campaign(6, 0)], [reply(7, 1)]));
     const seen: string[] = [];
     let before: string | undefined;
     do {
@@ -102,7 +110,25 @@ describe("ConversationService", () => {
       before = page.nextCursor ?? undefined;
     } while (before);
 
-    expect(seen).toEqual([5, 4, 3, 2, 1, 6].map(id));
+    expect(seen).toEqual([5, 7, 4, 3, 2, 1, 6].map(id));
+  });
+
+  it("says how long free text can still be sent", async () => {
+    const remaining = async (now: Date) => (await new ConversationService(repository(), () => now).get(context("AGENT"), conversationId, {})).replyWindow;
+    const closesAt = new Date(at(9).getTime() + 24 * 3_600_000);
+    await expect(remaining(at(9))).resolves.toEqual({ closesAt, remainingMs: 24 * 3_600_000 });
+    await expect(remaining(new Date(closesAt.getTime() + 5))).resolves.toEqual({ closesAt, remainingMs: 0 });
+  });
+
+  it("marks messages as read and searches within the organization", async () => {
+    const store = repository();
+    const service = new ConversationService(store);
+    await service.markRead(context("AGENT"), conversationId, 3);
+    expect(store.markRead).toHaveBeenCalledWith("org-1", conversationId, 3);
+    for (const count of [-1, 1.5, Number.NaN, 2 ** 31]) await expect(service.markRead(context("AGENT"), conversationId, count)).rejects.toThrow("Invalid count");
+    await expect(service.markRead(context("ANALYST"), conversationId, 3)).rejects.toThrow("Permission denied");
+    await service.list(context("AGENT"), { search: "  budi " });
+    expect(store.list).toHaveBeenLastCalledWith("org-1", { page: 1, limit: 25, search: "budi" });
   });
 
   it("shows templates with the recipient's values, media, and failures", async () => {

@@ -4,6 +4,7 @@ import type { MetaCloudApi } from "../../src/adapters/whatsapp/meta-cloud-api.js
 import { createWebhookStatusProcessor } from "../../src/workers/webhook-status-processor.js";
 
 const conversations = { record: vi.fn(async () => undefined) };
+const replyStatuses = { recordStatus: vi.fn(async () => false) };
 
 describe("webhook status processor", () => {
   it("reconciles a normalized delivery status against its provider message ID", async () => {
@@ -25,7 +26,7 @@ describe("webhook status processor", () => {
       normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]),
       normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
-    const processor = createWebhookStatusProcessor(provider, database, conversations);
+    const processor = createWebhookStatusProcessor(provider, database, conversations, replyStatuses);
 
     await processor({ id: "webhook-1", provider: "whatsapp", payload: {}, processedAt: null });
 
@@ -41,7 +42,7 @@ describe("webhook status processor", () => {
     const database = {} as DatabaseClient;
     const provider = { normalizeStatus: vi.fn().mockReturnValue([]), normalizeInboundMessages: vi.fn().mockReturnValue([]), normalizeMarketingPreferences: vi.fn().mockReturnValue([]), normalizeReplies: vi.fn().mockReturnValue([]), normalizeAccountEvents: vi.fn().mockReturnValue([]) } as unknown as MetaCloudApi;
 
-    await createWebhookStatusProcessor(provider, database, conversations)({
+    await createWebhookStatusProcessor(provider, database, conversations, replyStatuses)({
       id: "webhook-malformed", provider: "whatsapp", payload: { entry: [null] }, processedAt: null,
     });
 
@@ -66,7 +67,7 @@ describe("webhook status processor", () => {
       normalizeAccountEvents: vi.fn().mockReturnValue([]),
     } as unknown as MetaCloudApi;
 
-    await createWebhookStatusProcessor(provider, database, conversations)({ id: "webhook-2", provider: "whatsapp", payload: {}, processedAt: null });
+    await createWebhookStatusProcessor(provider, database, conversations, replyStatuses)({ id: "webhook-2", provider: "whatsapp", payload: {}, processedAt: null });
 
     expect(createMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({
@@ -106,7 +107,7 @@ describe("webhook status processor", () => {
       await createWebhookStatusProcessor(providerWith([
         accountEvent("meta-waba-1", "ACCOUNT_RESTRICTION"),
         accountEvent("meta-waba-1", "ACCOUNT_VIOLATION"),
-      ]), database, conversations)({ id: "webhook-3", provider: "whatsapp", payload: {}, processedAt: null });
+      ]), database, conversations, replyStatuses)({ id: "webhook-3", provider: "whatsapp", payload: {}, processedAt: null });
 
       expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { providerAccountId: { in: ["meta-waba-1"] } } }));
       expect(createMany).toHaveBeenCalledWith({
@@ -128,7 +129,7 @@ describe("webhook status processor", () => {
         whatsAppAccountEvent: { createMany },
       } as unknown as DatabaseClient;
 
-      await createWebhookStatusProcessor(providerWith([accountEvent("meta-unknown", "DISABLED_UPDATE")]), database, conversations)({
+      await createWebhookStatusProcessor(providerWith([accountEvent("meta-unknown", "DISABLED_UPDATE")]), database, conversations, replyStatuses)({
         id: "webhook-4", provider: "whatsapp", payload: {}, processedAt: null,
       });
 
@@ -157,9 +158,27 @@ describe("webhook status processor", () => {
       normalizeAccountEvents: () => [],
     } as unknown as MetaCloudApi;
 
-    await expect(createWebhookStatusProcessor(provider, database, conversations)({ id: "webhook-5", provider: "whatsapp", payload: {}, processedAt: null })).rejects.toThrow("No send outcome found yet");
+    await expect(createWebhookStatusProcessor(provider, database, conversations, replyStatuses)({ id: "webhook-5", provider: "whatsapp", payload: {}, processedAt: null })).rejects.toThrow("No send outcome found yet");
     expect(createMany).toHaveBeenCalledOnce();
     expect(conversations.record).toHaveBeenCalledWith(expect.objectContaining({ id: "webhook-5" }), [expect.objectContaining({ providerMessageId: "wamid.in" })]);
+  });
+
+  it("routes the status of a reply to the conversation, not to campaigns", async () => {
+    const replyId = "00000000-0000-4000-8000-0000000000aa";
+    const occurredAt = new Date("2026-12-17T03:00:00.000Z");
+    const marked = { providerMessageId: "wamid.1", status: "DELIVERED", occurredAt, callbackData: `reply:${replyId}` };
+    const unmarked = { providerMessageId: "wamid.2", status: "READ", occurredAt };
+    const recordStatus = vi.fn(async () => true);
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const database = { messageSendOutcome: { updateMany, findFirst: async () => null } } as unknown as DatabaseClient;
+    const provider = {
+      normalizeInboundMessages: () => [], normalizeMarketingPreferences: () => [], normalizeStatus: () => [marked, unmarked], normalizeReplies: () => [], normalizeAccountEvents: () => [],
+    } as unknown as MetaCloudApi;
+
+    await createWebhookStatusProcessor(provider, database, conversations, { recordStatus })({ id: "webhook-7", provider: "whatsapp", payload: {}, processedAt: null });
+
+    expect(recordStatus.mock.calls).toEqual([[marked, replyId], [unmarked, undefined]]);
+    expect(updateMany).toHaveBeenCalledOnce();
   });
 
   it("stores an ordinary message instead of ignoring the webhook", async () => {
@@ -174,7 +193,7 @@ describe("webhook status processor", () => {
       normalizeAccountEvents: () => [],
     } as unknown as MetaCloudApi;
 
-    await createWebhookStatusProcessor(provider, {} as DatabaseClient, { record })({ id: "webhook-6", provider: "whatsapp", payload: {}, processedAt: null });
+    await createWebhookStatusProcessor(provider, {} as DatabaseClient, { record }, replyStatuses)({ id: "webhook-6", provider: "whatsapp", payload: {}, processedAt: null });
 
     expect(record).toHaveBeenCalledWith(expect.anything(), [message]);
     expect(info).not.toHaveBeenCalled();
