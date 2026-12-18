@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { approveCampaign, controlCampaign, getCampaignReport, listCampaigns, reportCsvUrl, scheduleCampaign, sendCampaign } from "../../apps/web/lib/campaign-control-api.js";
-import { isInProgress, localInputValue, scheduleFromInput, stateLabel, timeZoneLabel } from "../../apps/web/lib/campaign-status.js";
+import { isInProgress, localInputValue, scheduleFromInput, stateLabel, timeZoneLabel, stateTone } from "../../apps/web/lib/campaign-status.js";
 
 const ok = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 
@@ -52,5 +52,12 @@ describe("campaign status helpers", () => {
 
   it("names the time zone", () => {
     expect(timeZoneLabel("Asia/Jakarta", now)).toBe("WIB (Asia/Jakarta)");
+  });
+});
+
+describe("campaign state tone", () => {
+  it("colours finished, running, waiting and stopped campaigns apart", () => {
+    expect(["COMPLETED", "RUNNING", "QUEUED", "SCHEDULED", "PAUSED", "DRAFT", "FAILED", "CANCELLED", "OTHER"].map(stateTone))
+      .toEqual(["green", "blue", "blue", "gold", "gold", "", "red", "red", ""]);
   });
 });
