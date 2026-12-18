@@ -59,11 +59,13 @@ Perintah yang sama memulihkan akses jika tidak ada administrator yang bisa masuk
 | Administrator | Semua fitur, termasuk tim dan persetujuan campaign besar |
 | Pengelola campaign | Kontak, campaign, template, laporan |
 | Analis | Melihat campaign, kontak, template, laporan |
-| Agen percakapan | Hanya membaca dan membalas percakapan |
+| Agen percakapan | Hanya membaca, membalas, dan membagi percakapan |
 
 ## Yang perlu diketahui
 
 - Sesi berlaku 12 jam. Perubahan peran langsung berlaku pada sesi yang terbuka.
+- Menonaktifkan anggota mengembalikan percakapannya yang masih terbuka ke
+  "Belum ditangani", supaya anggota lain bisa mengambilnya.
 - Menonaktifkan anggota langsung mengakhiri semua sesinya. Menonaktifkan akun
   Google saja **tidak** mengakhiri sesi di gateway.
 - Setelah masuk pertama kali, anggota dikenali dari ID akun Google, bukan email.

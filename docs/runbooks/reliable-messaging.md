@@ -106,6 +106,12 @@ need operator review if no status webhook arrives.
 - `failureCode` is a gateway reason such as `WINDOW_CLOSED` or Meta's numeric error code. The inbox explains the common ones.
 - `conversation_replies_recovered` in the worker log means jobs were lost or a worker stopped while sending. If it repeats, check Redis and the worker's memory.
 
+## Conversation owners
+
+- A conversation's owner is in `Conversation.assigneeId`; every change is in `AuditLog` as `conversation.assignment.changed` with `from`, `to` and `actorId`.
+- Deactivating a member, or changing them to a role that cannot answer conversations, returns their open conversations to unassigned in the same transaction. `actorId` is null when the gateway changed the owner by itself. Resolved conversations keep their owner until the customer writes again.
+- Only active administrators and agents can own conversations.
+
 ## Conversations and retention
 
 - `webhook_message_unmatched` means a customer message was not stored: `unknown_sender` is a phone number the gateway does not have, `unidentified` a message without a number, user ID or reply context.
