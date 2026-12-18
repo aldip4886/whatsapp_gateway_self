@@ -29,6 +29,7 @@ Store inbound and outbound messages as conversations, give team members their ow
 - Free-form replies are allowed for 24 hours after the customer's latest inbound message. The server enforces this; outside the window only an approved template can be sent.
 - Replies are sent through a durable queue with an idempotency key, like campaign messages. A direct reply to a customer inside the window does not require marketing consent. Campaigns always do.
 - Opt-out comes from exact keywords (default `STOP`, `BERHENTI`, `UNSUBSCRIBE`) and from Meta's `user_preferences` webhook (`stop`). It records an `OPTED_OUT` consent with its source. Keywords never opt a contact back in; `resume` from Meta is recorded for review only.
+- Conversation labels reuse contact tags (no separate label model), so a label also affects tag-based audiences. Internal notes are stored apart from replies and cannot be sent to the customer.
 - Opt-out handling runs before auto-reply.
 - Auto-reply is rule based: ordered keyword rules, one out-of-hours message and an optional fallback. It sends at most one automatic reply per inbound message, limits repeats per conversation, and stays silent once an agent has replied or been assigned.
 - Team members sign in with Google; access and roles come from an administrator's invitation (ADR 0004).
