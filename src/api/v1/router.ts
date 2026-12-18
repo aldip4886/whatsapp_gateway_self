@@ -21,6 +21,7 @@ import type { CampaignQueryService } from "../../modules/campaigns/application/c
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
 import type { ConversationService } from "../../modules/conversations/application/conversation-service.js";
+import { AssignmentChangedError, type AssignmentService } from "../../modules/conversations/application/assignment-service.js";
 import { ReplyRefusedError, type ReplyService } from "../../modules/conversations/application/reply-service.js";
 import type { ReplyMessage } from "../../modules/conversations/domain/reply.js";
 import type { TeamService } from "../../modules/team/application/team-service.js";
@@ -56,6 +57,7 @@ export type ApiDependencies = {
   accountEvents?: Pick<AccountEventLog, "listRecent">;
   conversations?: Pick<ConversationService, "list" | "get" | "markRead">;
   replies?: Pick<ReplyService, "send" | "listTemplates">;
+  assignments?: Pick<AssignmentService, "assign" | "setStatus" | "listAssignees">;
   team?: Pick<TeamService, "list" | "invite" | "changeRole" | "deactivate" | "describe">;
   /** Absent when Google sign-in is not configured. */
   signIn?: SignInRoutes;
@@ -207,12 +209,15 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/conversations" && dependencies.conversations) {
-      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25), ...(url.searchParams.has("query") ? { search: url.searchParams.get("query")! } : {}) }));
+      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25), ...(url.searchParams.has("query") ? { search: url.searchParams.get("query")! } : {}), ...(url.searchParams.has("view") ? { view: url.searchParams.get("view")! } : {}) }));
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/conversation-assignees" && dependencies.assignments) {
+      return json({ members: await dependencies.assignments.listAssignees(context) });
     }
     if (request.method === "GET" && url.pathname === "/api/v1/reply-templates" && dependencies.replies) {
       return json({ templates: await dependencies.replies.listTemplates(context) });
     }
-    const [, conversationId, conversationAction] = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/(replies|read)$/) ?? [];
+    const [, conversationId, conversationAction] = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/(replies|read|assignment|status)$/) ?? [];
     if (request.method === "POST" && conversationId && conversationAction === "replies" && dependencies.replies) {
       const { key, message: requested } = await parseJson(request);
       const message = replyMessage(requested);
@@ -223,6 +228,17 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
       const { count } = await parseJson(request);
       if (typeof count !== "number") return json({ error: "count is required" }, 400);
       await dependencies.conversations.markRead(context, conversationId, count);
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && conversationId && conversationAction === "assignment" && dependencies.assignments) {
+      const { assigneeId, expectedAssigneeId } = await parseJson(request);
+      if (!isMemberIdOrNull(assigneeId) || !isMemberIdOrNull(expectedAssigneeId)) return json({ error: "assigneeId and expectedAssigneeId are required; each is a member ID or null" }, 400);
+      return json(await dependencies.assignments.assign(context, conversationId, { assigneeId, expectedAssigneeId }));
+    }
+    if (request.method === "POST" && conversationId && conversationAction === "status" && dependencies.assignments) {
+      const { status } = await parseJson(request);
+      if (typeof status !== "string") return json({ error: "status is required" }, 400);
+      await dependencies.assignments.setStatus(context, conversationId, status);
       return new Response(null, { status: 204 });
     }
     const conversationMatch = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)$/);
@@ -383,6 +399,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     return json({ error: "Not found" }, 404);
   } catch (error) {
     if (error instanceof ReplyRefusedError) return json({ error: error.message, code: error.code }, 409);
+    if (error instanceof AssignmentChangedError) return json({ error: error.message, code: error.code, assignee: error.assignee }, 409);
     const message = error instanceof Error ? error.message : "Request failed.";
     if (message.startsWith("Authentication")) return json({ error: message }, 401);
     if (message.startsWith("Permission denied")) return json({ error: message }, 403);
@@ -518,6 +535,10 @@ function campaignMessage(value: unknown): CampaignMessage | undefined {
 }
 
 /** Text, or a template whose values are all fixed text. */
+function isMemberIdOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
 function replyMessage(value: unknown): ReplyMessage | undefined {
   const message = campaignMessage(value);
   if (message?.kind === "text") return message;

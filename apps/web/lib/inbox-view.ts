@@ -1,6 +1,20 @@
-import type { Conversation, ReplyPayload, ReplyTemplate, ThreadMessage } from "./inbox-api.js";
+import type { Assignee, Conversation, ConversationView, ReplyPayload, ReplyTemplate, ThreadMessage } from "./inbox-api.js";
 
 export const MAX_REPLY_LENGTH = 4_096;
+
+export const CONVERSATION_VIEWS: ReadonlyArray<{ value: ConversationView; label: string }> = [
+  { value: "all", label: "Semua" },
+  { value: "unassigned", label: "Belum ditangani" },
+  { value: "mine", label: "Milik saya" },
+  { value: "waiting", label: "Menunggu balasan" },
+  { value: "resolved", label: "Selesai" },
+];
+
+export function ownerText(assignee: Assignee | null, memberId: string | null): string {
+  if (!assignee) return "Belum ada yang menangani";
+  if (assignee.id === memberId) return "Ditangani Anda";
+  return `Ditangani ${assignee.name ?? "anggota tim"}`;
+}
 
 export function conversationTitle({ contact, profileName }: Pick<Conversation, "contact" | "profileName">): string {
   return contact?.name ?? profileName ?? contact?.phoneE164 ?? "Tanpa nama";

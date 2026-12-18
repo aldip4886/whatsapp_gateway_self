@@ -1,4 +1,5 @@
 import type { CampaignMessage } from "../../campaigns/domain/personalization.js";
+import type { Assignee, ConversationStatus, ConversationView } from "./assignment.js";
 import type { ConversationReply } from "./reply.js";
 import type { InboundMessageKind, NormalizedInboundMessage } from "../../whatsapp/domain/provider.js";
 
@@ -46,14 +47,21 @@ export type ConversationSummary = {
   inboundCount: number;
   unreadCount: number;
   lastMessage: LastMessage | null;
+  status: ConversationStatus;
+  assignee: Assignee | null;
+  /** The customer's oldest message that no team reply has followed yet. */
+  waitingSince: Date | null;
 };
+
+/** `memberId` is required for the `mine` view. */
+export type ConversationListQuery = { page: number; limit: number; search?: string; view: ConversationView; memberId?: string };
 
 /** A position in a thread: messages before it are older, or equally old with a smaller ID. */
 export type ThreadCursor = { occurredAt: Date; id: string };
 export type ThreadQuery = { before?: ThreadCursor; limit: number };
 
 export interface ConversationRepository {
-  list(organizationId: string, query: { page: number; limit: number; search?: string }): Promise<{ conversations: readonly ConversationSummary[]; total: number }>;
+  list(organizationId: string, query: ConversationListQuery): Promise<{ conversations: readonly ConversationSummary[]; total: number }>;
   find(organizationId: string, conversationId: string): Promise<ConversationSummary | null>;
   /** Never lowers the count, so an older page cannot make messages unread again. */
   markRead(organizationId: string, conversationId: string, count: number): Promise<void>;

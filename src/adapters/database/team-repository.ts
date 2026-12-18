@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { Member, MemberChange, MemberRole, TeamRepository } from "../../modules/team/domain/member.js";
+import { can } from "../../platform/auth/rbac.js";
 import type { DatabaseClient } from "./prisma-client.js";
 
 type Transaction = Prisma.TransactionClient;
@@ -58,6 +59,10 @@ export class PrismaTeamRepository implements TeamRepository {
       const row = await transaction.teamMember.update({ where: { id: member.id }, data: { role } });
       await transaction.adminSession.updateMany({ where: { userId: member.id, revokedAt: null }, data: { roles: [role] satisfies MemberRole[] } });
       await audit(transaction, target.organizationId, "role-changed", { memberId: member.id, from: member.role, to: role, actorId: target.actorId });
+      // A role that cannot answer conversations cannot own them either.
+      if (!can({ userId: member.id, organizationId: target.organizationId, roles: [role] }, "conversation:write")) {
+        await releaseOpenConversations(transaction, target.organizationId, member.id, target.actorId);
+      }
       return row;
     });
   }
@@ -70,6 +75,7 @@ export class PrismaTeamRepository implements TeamRepository {
       const row = await transaction.teamMember.update({ where: { id: member.id }, data: { deactivatedAt: now } });
       const revoked = await transaction.adminSession.updateMany({ where: { userId: member.id, revokedAt: null }, data: { revokedAt: now } });
       await audit(transaction, target.organizationId, "deactivated", { memberId: member.id, revokedSessions: revoked.count, actorId: target.actorId });
+      await releaseOpenConversations(transaction, target.organizationId, member.id, target.actorId);
       return row;
     });
   }
@@ -91,6 +97,19 @@ export class PrismaTeamRepository implements TeamRepository {
       return { kind: "changed" as const, member: toMember(await apply(transaction, member)) };
     });
   }
+}
+
+/** Open conversations go back to the team; resolved ones keep who handled them. */
+async function releaseOpenConversations(transaction: Transaction, organizationId: string, memberId: string, actorId: string): Promise<void> {
+  // One statement, so a conversation reopened meanwhile is rechecked and released too.
+  const conversations = await transaction.$queryRaw<Array<{ id: string }>>`
+    UPDATE "Conversation" SET "assigneeId" = NULL, "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "organizationId" = ${organizationId}::uuid AND "assigneeId" = ${memberId}::uuid AND "resolvedAt" IS NULL
+    RETURNING "id"`;
+  if (conversations.length === 0) return;
+  await transaction.auditLog.createMany({
+    data: conversations.map(({ id }) => ({ organizationId, type: "conversation.assignment.changed", payload: { conversationId: id, from: memberId, to: null, actorId } })),
+  });
 }
 
 async function audit(transaction: Transaction, organizationId: string, action: string, payload: Prisma.InputJsonObject): Promise<void> {

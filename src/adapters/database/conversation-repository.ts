@@ -4,6 +4,7 @@ import { isStopRequest } from "../../modules/contacts/domain/opt-out.js";
 import type {
   CampaignMessageStatus,
   CampaignThreadMessage,
+  ConversationListQuery,
   ConversationRepository,
   ConversationSummary,
   InboundMediaDetails,
@@ -14,8 +15,10 @@ import type {
   StoreInboundResult,
   ThreadQuery,
 } from "../../modules/conversations/domain/conversation.js";
+import type { ConversationView } from "../../modules/conversations/domain/assignment.js";
 import type { NormalizedInboundMessage } from "../../modules/whatsapp/domain/provider.js";
 import type { ReplyMessage } from "../../modules/conversations/domain/reply.js";
+import { auditAssignment } from "./conversation-assignment-repository.js";
 import { PrismaConversationReplyRepository } from "./conversation-reply-repository.js";
 import type { DatabaseClient } from "./prisma-client.js";
 
@@ -36,6 +39,9 @@ const summarySelect = {
   contact: { select: { id: true, phoneE164: true, name: true } },
   inboundCount: true,
   readCount: true,
+  resolvedAt: true,
+  waitingSince: true,
+  assignee: { select: { id: true, name: true, email: true } },
   messages: { select: messageSelect, orderBy: newestFirst, take: 1 },
   replies: { select: { message: true, text: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
 } satisfies Prisma.ConversationSelect;
@@ -45,13 +51,29 @@ function toMessage({ media, ...row }: Prisma.ConversationMessageGetPayload<{ sel
   return { ...row, media: media as InboundMediaDetails | null };
 }
 
-function toSummary({ messages: [message], replies: [reply], readCount, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
+function toSummary({ messages: [message], replies: [reply], readCount, resolvedAt, assignee, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
   const inbound: LastMessage | null = message ? { direction: "INBOUND", kind: message.kind, text: message.text, occurredAt: message.occurredAt } : null;
   const outbound: LastMessage | null = reply
     ? { direction: "OUTBOUND", kind: (reply.message as ReplyMessage).kind === "text" ? "TEXT" : "TEMPLATE", text: reply.text, occurredAt: reply.createdAt }
     : null;
   const isReplyNewer = outbound !== null && (inbound === null || outbound.occurredAt > inbound.occurredAt);
-  return { ...row, unreadCount: Math.max(0, row.inboundCount - readCount), lastMessage: isReplyNewer ? outbound : inbound };
+  return {
+    ...row,
+    unreadCount: Math.max(0, row.inboundCount - readCount),
+    lastMessage: isReplyNewer ? outbound : inbound,
+    status: resolvedAt ? "RESOLVED" : "OPEN",
+    assignee: assignee && { id: assignee.id, name: assignee.name ?? assignee.email },
+  };
+}
+
+function viewFilter(view: ConversationView, memberId: string | undefined): Prisma.ConversationWhereInput {
+  if (view === "all") return {};
+  if (view === "resolved") return { resolvedAt: { not: null } };
+  const open = { resolvedAt: null };
+  if (view === "unassigned") return { ...open, assigneeId: null };
+  if (view === "waiting") return { ...open, waitingSince: { not: null } };
+  if (!memberId) throw new Error("The mine view needs a member.");
+  return { ...open, assigneeId: memberId };
 }
 
 /** Matches a name, or a number as people write it: 0812…, 62812… or +62 812…. */
@@ -68,6 +90,11 @@ function searchFilter(search: string): Prisma.ConversationWhereInput {
   };
 }
 
+function earliest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
+  const times = dates.flatMap((date) => date ? [date.getTime()] : []);
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
+}
+
 function latest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
   const times = dates.flatMap((date) => date ? [date.getTime()] : []);
   return times.length > 0 ? new Date(Math.max(...times)) : null;
@@ -76,8 +103,8 @@ function latest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
 export class PrismaConversationRepository implements ConversationRepository, InboundMessageStore {
   constructor(private readonly database: DatabaseClient) {}
 
-  async list(organizationId: string, { page, limit, search }: { page: number; limit: number; search?: string }) {
-    const where = { organizationId, ...(search ? searchFilter(search) : {}) };
+  async list(organizationId: string, { page, limit, search, view, memberId }: ConversationListQuery) {
+    const where = { organizationId, ...viewFilter(view, memberId), ...(search ? { AND: [searchFilter(search)] } : {}) };
     const [rows, total] = await Promise.all([
       this.database.conversation.findMany({ where, orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit, select: summarySelect }),
       this.database.conversation.count({ where }),
@@ -274,6 +301,7 @@ async function openConversation(transaction: Transaction, sender: SenderScope, c
   const existing = byContact ?? (isAnotherContact ? null : byUser);
   const merged = byContact ? anonymous : null;
   const writtenAt = message.content.providerType === "system" ? null : occurredAt;
+  const carriedOwner = merged?.assigneeId && !existing?.assigneeId ? merged.assigneeId : null;
   const data = {
     ...(contactId ? { contactId } : {}),
     ...(providerUserId ? { providerUserId } : {}),
@@ -282,11 +310,33 @@ async function openConversation(transaction: Transaction, sender: SenderScope, c
     lastInboundAt: latest(writtenAt, existing?.lastInboundAt, merged?.lastInboundAt),
     inboundCount: (existing?.inboundCount ?? 0) + (merged?.inboundCount ?? 0) + (writtenAt ? 1 : 0),
     ...(merged ? { readCount: { increment: merged.readCount } } : {}),
+    // A customer writing again reopens the conversation; a WhatsApp notice does not.
+    ...(writtenAt ? { resolvedAt: null, waitingSince: earliest(existing?.waitingSince, merged?.waitingSince) ?? writtenAt } : {}),
+    // The owner of the merged conversation keeps it, unless the conversation already has one.
+    ...(carriedOwner ? { assigneeId: carriedOwner } : {}),
   };
   const select = { id: true, contactId: true };
-  return existing
-    ? transaction.conversation.update({ where: { id: existing.id }, data, select })
-    : transaction.conversation.create({ data: { ...data, readCount: 0, organizationId: sender.organizationId, senderId: sender.id }, select });
+  const conversation = existing
+    ? await transaction.conversation.update({ where: { id: existing.id }, data, select })
+    : await transaction.conversation.create({ data: { ...data, readCount: 0, organizationId: sender.organizationId, senderId: sender.id }, select });
+  const { organizationId } = sender;
+  if (carriedOwner) await auditAssignment(transaction, organizationId, { conversationId: conversation.id, from: null, to: carriedOwner, actorId: null });
+  if (writtenAt && existing?.resolvedAt) {
+    await transaction.auditLog.create({ data: { organizationId, type: "conversation.status.changed", payload: { conversationId: conversation.id, status: "OPEN", actorId: null } } });
+  }
+  if (writtenAt) await releaseIfOwnerLeft(transaction, organizationId, conversation.id);
+  return conversation;
+}
+
+/**
+ * A resolved conversation keeps its owner; when it reopens after they left the team, it returns to the team.
+ * Runs after the update: this transaction holds the row, so a deactivation still running waits and then releases it itself.
+ */
+async function releaseIfOwnerLeft(transaction: Transaction, organizationId: string, conversationId: string): Promise<void> {
+  const row = await transaction.conversation.findUnique({ where: { id: conversationId }, select: { assigneeId: true, assignee: { select: { deactivatedAt: true } } } });
+  if (!row?.assigneeId || !row.assignee?.deactivatedAt) return;
+  await transaction.conversation.update({ where: { id: conversationId }, data: { assigneeId: null } });
+  await auditAssignment(transaction, organizationId, { conversationId, from: row.assigneeId, to: null, actorId: null });
 }
 
 async function mergeInto(transaction: Transaction, source: ConversationRow, targetId: string): Promise<void> {

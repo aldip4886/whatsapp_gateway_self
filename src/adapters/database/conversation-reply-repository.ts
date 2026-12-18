@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import type { ConversationReply, NewReply, ReplyDeliveryStore, ReplyMessage, ReplyStatus, ReplyStore, ReplyTarget } from "../../modules/conversations/domain/reply.js";
 import type { ThreadQuery } from "../../modules/conversations/domain/conversation.js";
 import type { NormalizedStatusEvent } from "../../modules/whatsapp/domain/provider.js";
+import { auditAssignment, lockActiveMember } from "./conversation-assignment-repository.js";
 import type { DatabaseClient } from "./prisma-client.js";
 
 type ReplyRow = Prisma.ConversationReplyGetPayload<object>;
@@ -33,6 +34,12 @@ function isSameMessage(stored: Prisma.JsonValue, message: ReplyMessage): boolean
   return isDeepStrictEqual(comparable(stored), comparable(message));
 }
 
+/** An agent's first reply to an unassigned conversation makes it theirs. The caller has locked the author. */
+async function takeIfUnassigned(transaction: Prisma.TransactionClient, { organizationId, conversationId, authorId }: { organizationId: string; conversationId: string; authorId: string }): Promise<void> {
+  const { count } = await transaction.conversation.updateMany({ where: { id: conversationId, assigneeId: null }, data: { assigneeId: authorId } });
+  if (count === 1) await auditAssignment(transaction, organizationId, { conversationId, from: null, to: authorId, actorId: authorId });
+}
+
 export class PrismaConversationReplyRepository implements ReplyStore, ReplyDeliveryStore {
   constructor(private readonly database: DatabaseClient) {}
 
@@ -59,7 +66,11 @@ export class PrismaConversationReplyRepository implements ReplyStore, ReplyDeliv
       });
       const stored = await transaction.conversationReply.findUniqueOrThrow({ where: { organizationId_key: { organizationId, key } } });
       if (count === 1) {
+        // The member before the conversation, in the same order as deactivation, so neither waits for the other forever.
+        const isAuthorMember = await lockActiveMember(transaction, organizationId, authorId) !== null;
         await transaction.conversation.updateMany({ where: { id: conversationId, lastMessageAt: { lt: now } }, data: { lastMessageAt: now } });
+        await transaction.conversation.updateMany({ where: { id: conversationId, waitingSince: { not: null } }, data: { waitingSince: null } });
+        if (isAuthorMember) await takeIfUnassigned(transaction, { organizationId, conversationId, authorId });
         await transaction.auditLog.create({ data: { organizationId, type: "conversation.reply.queued", payload: { conversationId, replyId: stored.id, actorId: authorId, kind: message.kind } } });
       }
       return { row: stored, isNew: count === 1 };

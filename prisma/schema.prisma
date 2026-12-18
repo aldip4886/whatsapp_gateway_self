@@ -240,6 +240,7 @@ model TeamMember {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  conversations  Conversation[]
 
   @@index([organizationId])
 }
@@ -512,16 +513,24 @@ model Conversation {
   /// Customer messages received so far, and how many of them the team has seen.
   inboundCount   Int       @default(0)
   readCount      Int       @default(0)
+  /// The team member handling the conversation; null while nobody has taken it.
+  assigneeId     String?   @db.Uuid
+  /// Set while the conversation is resolved; a new customer message clears it.
+  resolvedAt     DateTime?
+  /// The customer's oldest message that no team reply has followed yet.
+  waitingSince   DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   sender         Sender    @relation(fields: [senderId], references: [id], onDelete: Restrict)
   contact        Contact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignee       TeamMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
   messages       ConversationMessage[]
   replies        ConversationReply[]
 
   @@unique([senderId, contactId])
   @@unique([senderId, providerUserId])
   @@index([organizationId, lastMessageAt])
+  @@index([assigneeId])
 }
 
 /// A message from a customer. Deleted after MESSAGE_RETENTION_DAYS.

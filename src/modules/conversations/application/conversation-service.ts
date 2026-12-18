@@ -2,6 +2,7 @@ import { requirePermission, type AuthorizationContext } from "../../../platform/
 import { fixedMessage } from "../../campaigns/domain/personalization.js";
 import { renderTemplatePreview } from "../../templates/application/template-preview.js";
 import type { InboundMessageKind } from "../../whatsapp/domain/provider.js";
+import { isConversationView } from "../domain/assignment.js";
 import { replyWindowClosesAt, type ConversationReply, type ReplyStatus } from "../domain/reply.js";
 import type {
   CampaignMessageStatus,
@@ -63,13 +64,18 @@ export type ConversationThread = { conversation: ConversationSummary; replyWindo
 export class ConversationService {
   constructor(private readonly repository: ConversationRepository, private readonly now: () => Date = () => new Date()) {}
 
-  async list(context: AuthorizationContext, query: { page?: number; limit?: number; search?: string }): Promise<ConversationPage> {
+  async list(context: AuthorizationContext, query: { page?: number; limit?: number; search?: string; view?: string }): Promise<ConversationPage> {
     requirePermission(context, "conversation:read");
     const page = query.page ?? 1;
     if (!Number.isSafeInteger(page) || page < 1 || page > MAX_PAGE) throw new Error(`Invalid page: it must be between 1 and ${MAX_PAGE}.`);
     const limit = checkedLimit(query.limit ?? DEFAULT_PAGE_SIZE);
+    const view = query.view ?? "all";
+    if (!isConversationView(view)) throw new Error("Invalid view: use all, unassigned, mine, waiting or resolved.");
+    // The development session and API keys are no member, so nothing is theirs.
+    if (view === "mine" && !UUID.test(context.userId)) return { conversations: [], total: 0, page, limit };
     const search = query.search?.trim().slice(0, MAX_SEARCH_LENGTH);
-    return { ...await this.repository.list(context.organizationId, { page, limit, ...(search ? { search } : {}) }), page, limit };
+    const filters = { view, ...(view === "mine" ? { memberId: context.userId } : {}), ...(search ? { search } : {}) };
+    return { ...await this.repository.list(context.organizationId, { page, limit, ...filters }), page, limit };
   }
 
   /** Marks the first `count` customer messages as read for the whole team. */

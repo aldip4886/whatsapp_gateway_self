@@ -50,6 +50,8 @@ import { PrismaConversationReplyRepository } from "../adapters/database/conversa
 import { BullMqReplyQueue } from "../adapters/queue/bullmq-reply-queue.js";
 import { ReplyPolicy } from "../modules/conversations/application/reply-policy.js";
 import { ReplyService } from "../modules/conversations/application/reply-service.js";
+import { AssignmentService } from "../modules/conversations/application/assignment-service.js";
+import { PrismaConversationAssignmentRepository } from "../adapters/database/conversation-assignment-repository.js";
 import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
 import { GoogleIdentityProvider, type GoogleSignInConfig } from "../adapters/google/google-identity.js";
 import { PrismaSignInStore } from "../adapters/database/sign-in-store.js";
@@ -176,6 +178,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     senders: new SenderDirectory(new PrismaSenderRepository(database)),
     accountEvents: new AccountEventLog(new PrismaAccountEventRepository(database)),
     conversations: new ConversationService(new PrismaConversationRepository(database)),
+    assignments: new AssignmentService(new PrismaConversationAssignmentRepository(database)),
     replies: new ReplyService({
       store: new PrismaConversationReplyRepository(database),
       queue: replyQueue,

@@ -3,6 +3,9 @@ import { requestJson } from "./http.js";
 
 export type LastMessage = { direction: "INBOUND" | "OUTBOUND"; kind: string; text: string | null; occurredAt: string };
 
+export type Assignee = { id: string; name: string | null };
+export type ConversationView = "all" | "unassigned" | "mine" | "waiting" | "resolved";
+
 export type Conversation = {
   id: string;
   contact: { id: string; phoneE164: string; name: string | null } | null;
@@ -11,6 +14,9 @@ export type Conversation = {
   inboundCount: number;
   unreadCount: number;
   lastMessage: LastMessage | null;
+  status: "OPEN" | "RESOLVED";
+  assignee: Assignee | null;
+  waitingSince: string | null;
 };
 
 export type ThreadMessage = {
@@ -52,10 +58,22 @@ export class ReplyError extends Error {
   }
 }
 
+/** Someone else changed the owner first; `assignee` is the owner now. */
+export class AssignmentError extends Error {
+  constructor(message: string, readonly assignee: Assignee | null) {
+    super(message);
+    this.name = "AssignmentError";
+  }
+}
+
 const conversationUrl = (id: string): string => `/api/v1/conversations/${encodeURIComponent(id)}`;
 
-export function listConversations(input: { search: string; page: number }, fetcher: typeof fetch = fetch): Promise<{ conversations: readonly Conversation[]; total: number; limit: number }> {
-  const query = new URLSearchParams({ page: String(input.page), ...(input.search.trim() ? { query: input.search.trim() } : {}) });
+export function listConversations(input: { search: string; page: number; view?: ConversationView }, fetcher: typeof fetch = fetch): Promise<{ conversations: readonly Conversation[]; total: number; limit: number }> {
+  const query = new URLSearchParams({
+    page: String(input.page),
+    ...(input.search.trim() ? { query: input.search.trim() } : {}),
+    ...(input.view && input.view !== "all" ? { view: input.view } : {}),
+  });
   return requestJson(`/api/v1/conversations?${query.toString()}`, {}, "Daftar percakapan gagal dimuat.", fetcher);
 }
 
@@ -66,6 +84,27 @@ export function getThread(id: string, before?: string, fetcher: typeof fetch = f
 export async function markRead(id: string, count: number, fetcher: typeof fetch = fetch): Promise<void> {
   const response = await fetcher(`${conversationUrl(id)}/read`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ count }) });
   if (!response.ok) throw new Error(await apiErrorMessage(response, "Percakapan gagal ditandai sudah dibaca."));
+}
+
+/** Applies only while `expectedAssigneeId` is still the owner. */
+export async function assignConversation(id: string, input: { assigneeId: string | null; expectedAssigneeId: string | null }, fetcher: typeof fetch = fetch): Promise<Assignee | null> {
+  const response = await fetcher(`${conversationUrl(id)}/assignment`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+  const body = await response.json().catch(() => undefined) as { error?: unknown; code?: unknown; assignee?: Assignee | null } | undefined;
+  if (response.ok) return body?.assignee ?? null;
+  if (body?.code === "ASSIGNMENT_CHANGED") {
+    const owner = body.assignee ?? null;
+    throw new AssignmentError(owner ? `Percakapan ini sudah ditangani ${owner.name ?? "anggota tim lain"}.` : "Percakapan ini baru saja dilepas. Coba lagi.", owner);
+  }
+  throw new Error(typeof body?.error === "string" ? body.error : "Penanggung jawab gagal diubah. Coba lagi.");
+}
+
+export async function setConversationStatus(id: string, status: "OPEN" | "RESOLVED", fetcher: typeof fetch = fetch): Promise<void> {
+  const response = await fetcher(`${conversationUrl(id)}/status`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, "Status percakapan gagal diubah."));
+}
+
+export async function listAssignees(fetcher: typeof fetch = fetch): Promise<readonly Assignee[]> {
+  return (await requestJson<{ members: readonly Assignee[] }>("/api/v1/conversation-assignees", {}, "Daftar anggota tim gagal dimuat.", fetcher)).members;
 }
 
 export async function listReplyTemplates(fetcher: typeof fetch = fetch): Promise<readonly ReplyTemplate[]> {
