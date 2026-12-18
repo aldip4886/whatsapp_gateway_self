@@ -17,12 +17,17 @@ export type Conversation = {
   status: "OPEN" | "RESOLVED";
   assignee: Assignee | null;
   waitingSince: string | null;
+  /** The contact's tags. */
+  labels?: readonly Label[];
 };
+
+export type Label = { id: string; name: string };
 
 export type ThreadMessage = {
   id: string;
-  direction: "INBOUND" | "OUTBOUND";
-  kind: string;
+  /** NOTE: an internal note of the team, never sent to the participant. */
+  direction: "INBOUND" | "OUTBOUND" | "NOTE";
+  kind?: string;
   text: string | null;
   occurredAt: string;
   /** Meta's type name of a customer message. */
@@ -68,11 +73,12 @@ export class AssignmentError extends Error {
 
 const conversationUrl = (id: string): string => `/api/v1/conversations/${encodeURIComponent(id)}`;
 
-export function listConversations(input: { search: string; page: number; view?: ConversationView }, fetcher: typeof fetch = fetch): Promise<{ conversations: readonly Conversation[]; total: number; limit: number }> {
+export function listConversations(input: { search: string; page: number; view?: ConversationView; label?: string }, fetcher: typeof fetch = fetch): Promise<{ conversations: readonly Conversation[]; total: number; limit: number }> {
   const query = new URLSearchParams({
     page: String(input.page),
     ...(input.search.trim() ? { query: input.search.trim() } : {}),
     ...(input.view && input.view !== "all" ? { view: input.view } : {}),
+    ...(input.label ? { label: input.label } : {}),
   });
   return requestJson(`/api/v1/conversations?${query.toString()}`, {}, "Daftar percakapan gagal dimuat.", fetcher);
 }

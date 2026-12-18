@@ -20,6 +20,7 @@ import type { TemplateSynchronizer } from "../../modules/templates/application/t
 import type { CampaignQueryService } from "../../modules/campaigns/application/campaign-queries.js";
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
+import type { ConversationContextService } from "../../modules/conversations/application/conversation-context-service.js";
 import type { ConversationService } from "../../modules/conversations/application/conversation-service.js";
 import { AssignmentChangedError, type AssignmentService } from "../../modules/conversations/application/assignment-service.js";
 import { ReplyRefusedError, type ReplyService } from "../../modules/conversations/application/reply-service.js";
@@ -58,6 +59,7 @@ export type ApiDependencies = {
   conversations?: Pick<ConversationService, "list" | "get" | "markRead">;
   replies?: Pick<ReplyService, "send" | "listTemplates">;
   assignments?: Pick<AssignmentService, "assign" | "setStatus" | "listAssignees">;
+  conversationContext?: Pick<ConversationContextService, "panel" | "addLabel" | "removeLabel" | "addNote" | "listLabels">;
   team?: Pick<TeamService, "list" | "invite" | "changeRole" | "deactivate" | "describe">;
   /** Absent when Google sign-in is not configured. */
   signIn?: SignInRoutes;
@@ -209,13 +211,17 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/conversations" && dependencies.conversations) {
-      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25), ...(url.searchParams.has("query") ? { search: url.searchParams.get("query")! } : {}), ...(url.searchParams.has("view") ? { view: url.searchParams.get("view")! } : {}) }));
+      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25), ...(url.searchParams.has("query") ? { search: url.searchParams.get("query")! } : {}), ...(url.searchParams.has("view") ? { view: url.searchParams.get("view")! } : {}), ...(url.searchParams.has("label") ? { label: url.searchParams.get("label")! } : {}) }));
     }
     if (request.method === "GET" && url.pathname === "/api/v1/conversation-assignees" && dependencies.assignments) {
       return json({ members: await dependencies.assignments.listAssignees(context) });
     }
     if (request.method === "GET" && url.pathname === "/api/v1/reply-templates" && dependencies.replies) {
       return json({ templates: await dependencies.replies.listTemplates(context) });
+    }
+    if (dependencies.conversationContext) {
+      const contextResponse = await handleConversationContextRequest(request, url, context, dependencies.conversationContext);
+      if (contextResponse) return contextResponse;
     }
     const [, conversationId, conversationAction] = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/(replies|read|assignment|status)$/) ?? [];
     if (request.method === "POST" && conversationId && conversationAction === "replies" && dependencies.replies) {
@@ -407,6 +413,31 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     if (message.includes("Invalid") || message.includes("required") || message.includes("E.164") || message.includes("future")) return json({ error: message }, 400);
     return json({ error: message }, 422);
   }
+}
+
+/** Contact panel, labels and internal notes. None of these routes sends anything to WhatsApp. */
+async function handleConversationContextRequest(
+  request: Request,
+  url: URL,
+  context: AuthorizationContext,
+  service: NonNullable<ApiDependencies["conversationContext"]>,
+): Promise<Response | undefined> {
+  if (request.method === "GET" && url.pathname === "/api/v1/conversation-labels") return json({ labels: await service.listLabels(context) });
+  const [, conversationId, action, tagId] = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/(contact|labels|notes)(?:\/([^/]+))?$/) ?? [];
+  if (!conversationId) return undefined;
+  if (request.method === "GET" && action === "contact" && !tagId) return json(await service.panel(context, conversationId));
+  if (request.method === "POST" && action === "labels" && !tagId) {
+    const { name } = await parseJson(request);
+    if (typeof name !== "string") return json({ error: "name is required" }, 400);
+    return json(await service.addLabel(context, conversationId, name));
+  }
+  if (request.method === "DELETE" && action === "labels" && tagId) return json(await service.removeLabel(context, conversationId, decodeURIComponent(tagId)));
+  if (request.method === "POST" && action === "notes" && !tagId) {
+    const { text } = await parseJson(request);
+    if (typeof text !== "string") return json({ error: "text is required" }, 400);
+    return json(await service.addNote(context, conversationId, text), 201);
+  }
+  return undefined;
 }
 
 async function handleTeamRequest(request: Request, url: URL, context: AuthorizationContext, team: NonNullable<ApiDependencies["team"]>): Promise<Response | undefined> {

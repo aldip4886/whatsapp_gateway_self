@@ -3,6 +3,7 @@ import { fixedMessage } from "../../campaigns/domain/personalization.js";
 import { renderTemplatePreview } from "../../templates/application/template-preview.js";
 import type { InboundMessageKind } from "../../whatsapp/domain/provider.js";
 import { isConversationView } from "../domain/assignment.js";
+import type { ConversationNote } from "../domain/context.js";
 import { replyWindowClosesAt, type ConversationReply, type ReplyStatus } from "../domain/reply.js";
 import type {
   CampaignMessageStatus,
@@ -52,7 +53,8 @@ export type ConversationEntry =
       failureCode: string | null;
       author: { id: string; name: string | null };
       occurredAt: Date;
-    });
+    })
+  | (ConversationNote & { direction: "NOTE" });
 
 /** Whether free text can still be sent. The remaining time does not depend on the client's clock. */
 export type ReplyWindow = { closesAt: Date | null; remainingMs: number };
@@ -64,17 +66,23 @@ export type ConversationThread = { conversation: ConversationSummary; replyWindo
 export class ConversationService {
   constructor(private readonly repository: ConversationRepository, private readonly now: () => Date = () => new Date()) {}
 
-  async list(context: AuthorizationContext, query: { page?: number; limit?: number; search?: string; view?: string }): Promise<ConversationPage> {
+  async list(context: AuthorizationContext, query: { page?: number; limit?: number; search?: string; view?: string; label?: string }): Promise<ConversationPage> {
     requirePermission(context, "conversation:read");
     const page = query.page ?? 1;
     if (!Number.isSafeInteger(page) || page < 1 || page > MAX_PAGE) throw new Error(`Invalid page: it must be between 1 and ${MAX_PAGE}.`);
     const limit = checkedLimit(query.limit ?? DEFAULT_PAGE_SIZE);
     const view = query.view ?? "all";
     if (!isConversationView(view)) throw new Error("Invalid view: use all, unassigned, mine, waiting or resolved.");
+    if (query.label !== undefined && !UUID.test(query.label)) throw new Error("Invalid label: it must be a label ID.");
     // The development session and API keys are no member, so nothing is theirs.
     if (view === "mine" && !UUID.test(context.userId)) return { conversations: [], total: 0, page, limit };
     const search = query.search?.trim().slice(0, MAX_SEARCH_LENGTH);
-    const filters = { view, ...(view === "mine" ? { memberId: context.userId } : {}), ...(search ? { search } : {}) };
+    const filters = {
+      view,
+      ...(view === "mine" ? { memberId: context.userId } : {}),
+      ...(search ? { search } : {}),
+      ...(query.label === undefined ? {} : { labelId: query.label.toLowerCase() }),
+    };
     return { ...await this.repository.list(context.organizationId, { page, limit, ...filters }), page, limit };
   }
 
@@ -96,14 +104,15 @@ export class ConversationService {
 
     // One more than asked from each source shows whether older messages remain.
     const threadQuery = { limit: limit + 1, ...(before ? { before } : {}) };
-    const [inbound, replies, campaignMessages] = await Promise.all([
+    const [inbound, replies, notes, campaignMessages] = await Promise.all([
       this.repository.listInbound(conversation.id, threadQuery),
       this.repository.listReplies(conversation.id, threadQuery),
+      this.repository.listNotes(conversation.id, threadQuery),
       conversation.contact
         ? this.repository.listCampaignMessages({ organizationId: context.organizationId, senderId: conversation.senderId, contactId: conversation.contact.id }, threadQuery)
         : [],
     ]);
-    const entries = [...inbound.map(inboundEntry), ...replies.map(replyEntry), ...campaignMessages.map(campaignEntry)].sort(newestFirst);
+    const entries = [...inbound.map(inboundEntry), ...replies.map(replyEntry), ...notes.map(noteEntry), ...campaignMessages.map(campaignEntry)].sort(newestFirst);
     const messages = entries.slice(0, limit);
     const last = messages.at(-1);
     const closesAt = replyWindowClosesAt(conversation.lastInboundAt);
@@ -136,6 +145,10 @@ function decodeCursor(value: string): ThreadCursor {
 
 function inboundEntry(message: StoredInboundMessage): ConversationEntry {
   return { ...message, direction: "INBOUND" };
+}
+
+function noteEntry(note: ConversationNote): ConversationEntry {
+  return { ...note, direction: "NOTE" };
 }
 
 function replyEntry({ templateName, ...reply }: ConversationReply): ConversationEntry {

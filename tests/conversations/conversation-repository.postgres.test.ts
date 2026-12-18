@@ -262,8 +262,9 @@ describe.skipIf(!url)("conversations on PostgreSQL", () => {
     const oldWebhook = await webhook(old);
     const recentWebhook = await webhook(recent);
 
-    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 2, replies: 1, conversations: 1, webhookPayloads: 1 });
-    await expect(store.purgeBefore(cutoff)).resolves.toEqual({ messages: 0, replies: 0, conversations: 0, webhookPayloads: 0 });
+    // Notes are checked by the notes test, which runs at the same time against this database.
+    await expect(store.purgeBefore(cutoff)).resolves.toMatchObject({ messages: 2, replies: 1, conversations: 1, webhookPayloads: 1 });
+    await expect(store.purgeBefore(cutoff)).resolves.toMatchObject({ messages: 0, replies: 0, conversations: 0, webhookPayloads: 0 });
 
     expect(await conversations()).toMatchObject([{ messages: [{ text: "baru" }] }]);
     expect(await database.webhookEvent.findUnique({ where: { id: oldWebhook.id } })).toMatchObject({ payload: {}, providerEventId: oldWebhook.providerEventId });

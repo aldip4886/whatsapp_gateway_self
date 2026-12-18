@@ -1,5 +1,6 @@
 import type { CampaignMessage } from "../../campaigns/domain/personalization.js";
 import type { Assignee, ConversationStatus, ConversationView } from "./assignment.js";
+import type { ConversationLabel, ConversationNote } from "./context.js";
 import type { ConversationReply } from "./reply.js";
 import type { InboundMessageKind, NormalizedInboundMessage } from "../../whatsapp/domain/provider.js";
 
@@ -51,10 +52,12 @@ export type ConversationSummary = {
   assignee: Assignee | null;
   /** The customer's oldest message that no team reply has followed yet. */
   waitingSince: Date | null;
+  /** The contact's tags; empty without a contact. */
+  labels: readonly ConversationLabel[];
 };
 
-/** `memberId` is required for the `mine` view. */
-export type ConversationListQuery = { page: number; limit: number; search?: string; view: ConversationView; memberId?: string };
+/** `memberId` is required for the `mine` view; `labelId` keeps conversations whose contact has that tag. */
+export type ConversationListQuery = { page: number; limit: number; search?: string; view: ConversationView; memberId?: string; labelId?: string };
 
 /** A position in a thread: messages before it are older, or equally old with a smaller ID. */
 export type ThreadCursor = { occurredAt: Date; id: string };
@@ -67,6 +70,8 @@ export interface ConversationRepository {
   markRead(organizationId: string, conversationId: string, count: number): Promise<void>;
   /** Replies of the team, newest first. */
   listReplies(conversationId: string, query: ThreadQuery): Promise<readonly ConversationReply[]>;
+  /** Internal notes, newest first. */
+  listNotes(conversationId: string, query: ThreadQuery): Promise<readonly ConversationNote[]>;
   /** Newest first. */
   listInbound(conversationId: string, query: ThreadQuery): Promise<readonly StoredInboundMessage[]>;
   /** Campaign messages handed to WhatsApp for this contact and sender, newest first. */
@@ -80,4 +85,4 @@ export interface InboundMessageStore {
   storeInbound(message: NormalizedInboundMessage): Promise<StoreInboundResult>;
 }
 
-export type PurgeResult = { messages: number; replies: number; conversations: number; webhookPayloads: number };
+export type PurgeResult = { messages: number; replies: number; notes: number; conversations: number; webhookPayloads: number };

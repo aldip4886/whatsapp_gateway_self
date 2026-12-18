@@ -35,10 +35,10 @@ describe.skipIf(!url)("conversation labels, notes and contact panel on PostgreSQ
   const contextService = () => new ConversationContextService(new PrismaConversationContextRepository(database));
   const conversations = () => new ConversationService(new PrismaConversationRepository(database));
 
-  it("labels the contact with a reused tag, removes it, and audits both", async () => {
+  it("labels the contact with a reused tag, removes it, and audits each real change", async () => {
     const existing = await database.tag.create({ data: { organizationId, name: "VIP", key: "vip" } });
 
-    await expect(contextService().addLabel(agent, conversationId, "vip")).resolves.toEqual({ labels: [{ id: existing.id, name: "vip" }] });
+    await expect(contextService().addLabel(agent, conversationId, "vip")).resolves.toEqual({ labels: [{ id: existing.id, name: "VIP" }] });
     await contextService().addLabel(agent, conversationId, "VIP");
     expect(await database.tag.count({ where: { organizationId } })).toBe(1);
     expect(await database.contactTag.findMany({ where: { contactId } })).toMatchObject([{ tagId: existing.id }]);
@@ -48,7 +48,7 @@ describe.skipIf(!url)("conversation labels, notes and contact panel on PostgreSQ
     expect(await database.tag.count({ where: { organizationId } })).toBe(1);
 
     const audits = await database.auditLog.findMany({ where: { organizationId }, orderBy: { createdAt: "asc" } });
-    expect(audits.map(({ type }) => type)).toEqual(["conversation.label.added", "conversation.label.added", "conversation.label.removed"]);
+    expect(audits.map(({ type }) => type)).toEqual(["conversation.label.added", "conversation.label.removed"]);
     expect(audits[0]!.payload).toMatchObject({ conversationId, contactId, tagId: existing.id, actorId: agentId });
   });
 
@@ -118,9 +118,9 @@ describe.skipIf(!url)("conversation labels, notes and contact panel on PostgreSQ
     await database.conversationNote.create({ data: { conversationId, organizationId, authorId: agentId, text: "lama", createdAt: old } });
     await contextService().addNote(agent, conversationId, "baru");
 
-    const purged = await new PrismaConversationRepository(database).purgeBefore(new Date("2001-06-01T00:00:00.000Z"));
+    // Another test may purge the same database at the same time, so only the result is checked.
+    await new PrismaConversationRepository(database).purgeBefore(new Date("2001-06-01T00:00:00.000Z"));
 
-    expect(purged.notes).toBeGreaterThanOrEqual(1);
     expect((await database.conversationNote.findMany({ where: { conversationId } })).map(({ text }) => text)).toEqual(["baru"]);
   });
 });

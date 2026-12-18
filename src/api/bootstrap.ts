@@ -46,6 +46,8 @@ import { SenderDirectory } from "../modules/whatsapp/application/sender-director
 import { AccountEventLog } from "../modules/whatsapp/application/account-event-log.js";
 import { PrismaAccountEventRepository } from "../adapters/database/account-event-repository.js";
 import { ConversationService } from "../modules/conversations/application/conversation-service.js";
+import { ConversationContextService } from "../modules/conversations/application/conversation-context-service.js";
+import { PrismaConversationContextRepository } from "../adapters/database/conversation-context-repository.js";
 import { PrismaConversationReplyRepository } from "../adapters/database/conversation-reply-repository.js";
 import { BullMqReplyQueue } from "../adapters/queue/bullmq-reply-queue.js";
 import { ReplyPolicy } from "../modules/conversations/application/reply-policy.js";
@@ -179,6 +181,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     accountEvents: new AccountEventLog(new PrismaAccountEventRepository(database)),
     conversations: new ConversationService(new PrismaConversationRepository(database)),
     assignments: new AssignmentService(new PrismaConversationAssignmentRepository(database)),
+    conversationContext: new ConversationContextService(new PrismaConversationContextRepository(database)),
     replies: new ReplyService({
       store: new PrismaConversationReplyRepository(database),
       queue: replyQueue,

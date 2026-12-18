@@ -16,6 +16,7 @@ import type {
   ThreadQuery,
 } from "../../modules/conversations/domain/conversation.js";
 import type { ConversationView } from "../../modules/conversations/domain/assignment.js";
+import type { ConversationNote } from "../../modules/conversations/domain/context.js";
 import type { NormalizedInboundMessage } from "../../modules/whatsapp/domain/provider.js";
 import type { ReplyMessage } from "../../modules/conversations/domain/reply.js";
 import { auditAssignment } from "./conversation-assignment-repository.js";
@@ -29,6 +30,9 @@ type ConversationRow = Prisma.ConversationGetPayload<object>;
 const SENT_STATUSES: CampaignMessageStatus[] = ["SENDING", "UNKNOWN", "RETRYABLE", "SENT", "DELIVERED", "READ", "FAILED"];
 const newestFirst = [{ occurredAt: "desc" }, { id: "desc" }] satisfies Prisma.ConversationMessageOrderByWithRelationInput[];
 
+const labelSelect = { tag: { select: { id: true, name: true } } } satisfies Prisma.ContactTagSelect;
+const noteSelect = { id: true, text: true, authorId: true, createdAt: true } satisfies Prisma.ConversationNoteSelect;
+
 const messageSelect = { id: true, kind: true, providerType: true, text: true, media: true, occurredAt: true } satisfies Prisma.ConversationMessageSelect;
 const summarySelect = {
   id: true,
@@ -36,7 +40,7 @@ const summarySelect = {
   profileName: true,
   lastMessageAt: true,
   lastInboundAt: true,
-  contact: { select: { id: true, phoneE164: true, name: true } },
+  contact: { select: { id: true, phoneE164: true, name: true, tags: { select: labelSelect, orderBy: { tag: { name: "asc" } } } } },
   inboundCount: true,
   readCount: true,
   resolvedAt: true,
@@ -51,7 +55,8 @@ function toMessage({ media, ...row }: Prisma.ConversationMessageGetPayload<{ sel
   return { ...row, media: media as InboundMediaDetails | null };
 }
 
-function toSummary({ messages: [message], replies: [reply], readCount, resolvedAt, assignee, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
+function toSummary({ messages: [message], replies: [reply], readCount, resolvedAt, assignee, contact: contactRow, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
+  const { tags, ...contact } = contactRow ?? { tags: [] };
   const inbound: LastMessage | null = message ? { direction: "INBOUND", kind: message.kind, text: message.text, occurredAt: message.occurredAt } : null;
   const outbound: LastMessage | null = reply
     ? { direction: "OUTBOUND", kind: (reply.message as ReplyMessage).kind === "text" ? "TEXT" : "TEMPLATE", text: reply.text, occurredAt: reply.createdAt }
@@ -59,11 +64,24 @@ function toSummary({ messages: [message], replies: [reply], readCount, resolvedA
   const isReplyNewer = outbound !== null && (inbound === null || outbound.occurredAt > inbound.occurredAt);
   return {
     ...row,
+    contact: contactRow ? contact as ConversationSummary["contact"] : null,
+    labels: tags.map(({ tag }) => tag),
     unreadCount: Math.max(0, row.inboundCount - readCount),
     lastMessage: isReplyNewer ? outbound : inbound,
     status: resolvedAt ? "RESOLVED" : "OPEN",
     assignee: assignee && { id: assignee.id, name: assignee.name ?? assignee.email },
   };
+}
+
+/** Names the authors of notes: a team member's name or email; null for the development user. */
+export async function withAuthors(
+  database: Pick<DatabaseClient, "teamMember">,
+  rows: ReadonlyArray<{ id: string; text: string; authorId: string; createdAt: Date }>,
+): Promise<readonly ConversationNote[]> {
+  const authorIds = [...new Set(rows.map(({ authorId }) => authorId))];
+  const members = authorIds.length === 0 ? [] : await database.teamMember.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true, email: true } });
+  const names = new Map(members.map(({ id, name, email }) => [id, name ?? email]));
+  return rows.map(({ id, text, authorId, createdAt }) => ({ id, text, author: { id: authorId, name: names.get(authorId) ?? null }, occurredAt: createdAt }));
 }
 
 function viewFilter(view: ConversationView, memberId: string | undefined): Prisma.ConversationWhereInput {
@@ -103,8 +121,13 @@ function latest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
 export class PrismaConversationRepository implements ConversationRepository, InboundMessageStore {
   constructor(private readonly database: DatabaseClient) {}
 
-  async list(organizationId: string, { page, limit, search, view, memberId }: ConversationListQuery) {
-    const where = { organizationId, ...viewFilter(view, memberId), ...(search ? { AND: [searchFilter(search)] } : {}) };
+  async list(organizationId: string, { page, limit, search, view, memberId, labelId }: ConversationListQuery) {
+    const where: Prisma.ConversationWhereInput = {
+      organizationId,
+      ...viewFilter(view, memberId),
+      ...(search ? { AND: [searchFilter(search)] } : {}),
+      ...(labelId ? { contact: { tags: { some: { tagId: labelId } } } } : {}),
+    };
     const [rows, total] = await Promise.all([
       this.database.conversation.findMany({ where, orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit, select: summarySelect }),
       this.database.conversation.count({ where }),
@@ -123,6 +146,19 @@ export class PrismaConversationRepository implements ConversationRepository, Inb
 
   async listReplies(conversationId: string, query: ThreadQuery) {
     return new PrismaConversationReplyRepository(this.database).list(conversationId, query);
+  }
+
+  async listNotes(conversationId: string, { before, limit }: ThreadQuery): Promise<readonly ConversationNote[]> {
+    const rows = await this.database.conversationNote.findMany({
+      where: {
+        conversationId,
+        ...(before ? { OR: [{ createdAt: { lt: before.occurredAt } }, { createdAt: before.occurredAt, id: { lt: before.id } }] } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+      select: noteSelect,
+    });
+    return withAuthors(this.database, rows);
   }
 
   async listInbound(conversationId: string, { before, limit }: ThreadQuery): Promise<readonly StoredInboundMessage[]> {
@@ -233,18 +269,20 @@ export class PrismaConversationRepository implements ConversationRepository, Inb
   async purgeBefore(cutoff: Date): Promise<PurgeResult> {
     const messages = await this.database.conversationMessage.deleteMany({ where: { occurredAt: { lt: cutoff } } });
     const replies = await this.database.conversationReply.deleteMany({ where: { createdAt: { lt: cutoff } } });
+    const notes = await this.database.conversationNote.deleteMany({ where: { createdAt: { lt: cutoff } } });
     // One statement: PostgreSQL then rechecks the date of a conversation that a new message is just updating.
     const conversations = await this.database.$executeRaw`
       DELETE FROM "Conversation" AS conversation
       WHERE conversation."lastMessageAt" < ${cutoff.toISOString()}::timestamptz AT TIME ZONE 'UTC'
         AND NOT EXISTS (SELECT 1 FROM "ConversationMessage" AS message WHERE message."conversationId" = conversation."id")
-        AND NOT EXISTS (SELECT 1 FROM "ConversationReply" AS reply WHERE reply."conversationId" = conversation."id")`;
+        AND NOT EXISTS (SELECT 1 FROM "ConversationReply" AS reply WHERE reply."conversationId" = conversation."id")
+        AND NOT EXISTS (SELECT 1 FROM "ConversationNote" AS note WHERE note."conversationId" = conversation."id")`;
     // The row stays: account events refer to it and its event ID recognizes redeliveries.
     const webhookPayloads = await this.database.webhookEvent.updateMany({
       where: { receivedAt: { lt: cutoff }, NOT: { payload: { equals: {} } } },
       data: { payload: {} },
     });
-    return { messages: messages.count, replies: replies.count, conversations, webhookPayloads: webhookPayloads.count };
+    return { messages: messages.count, replies: replies.count, notes: notes.count, conversations, webhookPayloads: webhookPayloads.count };
   }
 }
 

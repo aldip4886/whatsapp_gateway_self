@@ -6,6 +6,7 @@ import { conversationTitle, mergeMessages } from "../../lib/inbox-view";
 import { usePolling } from "../../lib/use-polling";
 import { AssignmentBar } from "./assignment-bar";
 import { MessageBubble } from "./message-bubble";
+import { NoteComposer } from "./note-composer";
 import { ReplyComposer } from "./reply-composer";
 
 const REFRESH_INTERVAL_MS = 5_000;
@@ -106,6 +107,7 @@ export function ConversationThread({ conversationId, canReply, memberId, assigne
         {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
       </ol>
       {canReply && <ReplyComposer conversationId={conversationId} hasPhoneNumber={conversation.contact !== null} remainingMs={replyWindow.remainingMs} onSent={showSent} />}
+      {canReply && <NoteComposer conversationId={conversationId} onAdded={showSent} />}
     </section>
   );
 }

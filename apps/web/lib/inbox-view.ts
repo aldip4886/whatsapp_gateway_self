@@ -1,3 +1,4 @@
+import type { ContactPanel } from "./conversation-context-api.js";
 import type { Assignee, Conversation, ConversationView, ReplyPayload, ReplyTemplate, ThreadMessage } from "./inbox-api.js";
 
 export const MAX_REPLY_LENGTH = 4_096;
@@ -25,7 +26,7 @@ const TYPE_LABELS: Readonly<Record<string, string>> = { location: "Lokasi", cont
 
 /** What a message is, when it is more than text; null for plain text. */
 export function kindLabel(message: Pick<ThreadMessage, "kind" | "providerType" | "media" | "templateName">): string | null {
-  if (message.kind === "TEXT") return null;
+  if (!message.kind || message.kind === "TEXT" || message.kind === "NOTE") return null;
   if (message.kind === "UNSUPPORTED") return TYPE_LABELS[message.providerType ?? ""] ?? "Jenis pesan ini belum didukung";
   const label = KIND_LABELS[message.kind] ?? message.kind;
   const detail = message.media?.fileName ?? (message.kind === "TEMPLATE" ? message.templateName : undefined);
@@ -51,6 +52,21 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 
 export function statusLabel(status: string | undefined): string {
   return status ? STATUS_LABELS[status] ?? status : "";
+}
+
+const dateText = (value: string): string => new Date(value).toLocaleDateString("id-ID", { dateStyle: "medium" });
+
+/** Consent as the panel shows it; agents can read it but not change it. */
+export function consentText(consent: ContactPanel["consent"]): string {
+  if (!consent) return "Belum ada persetujuan";
+  const since = `sejak ${dateText(consent.recordedAt)}`;
+  return consent.status === "OPTED_IN" ? `Setuju menerima pesan ${since}` : `Berhenti berlangganan ${since}`;
+}
+
+export function campaignStatusText(status: string | null): string {
+  if (status === null) return "Belum dikirim";
+  if (status === "CANCELLED") return "Dibatalkan";
+  return statusLabel(status);
 }
 
 /** Reasons by gateway code or Meta error code, each with what the agent can do. */
