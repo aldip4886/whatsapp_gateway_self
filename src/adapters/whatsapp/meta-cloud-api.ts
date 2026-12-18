@@ -15,6 +15,8 @@ import {
 import type { DispatchFailureClass } from "../../modules/messaging/application/error-classification.js";
 import { orderParameterNames, variableSlot, type HeaderMediaType } from "../../modules/templates/domain/template-variables.js";
 
+const SEND_TIMEOUT_MS = 30_000;
+
 type HttpTransport = (url: string, init: RequestInit) => Promise<Response>;
 
 function retryAfterMilliseconds(value: string | null): number | undefined {
@@ -147,13 +149,23 @@ function templateComponents(variables: Readonly<Record<string, string>>, named: 
   return components;
 }
 
+/** Codes that mean "too many messages, nothing was accepted", whatever the HTTP status. */
+const RATE_LIMIT_CODES: ReadonlySet<number> = new Set([4, 80007, 130429, 131056]);
+
+/** Meta's error code only: the error text can quote the request. */
+async function providerErrorCode(response: Response): Promise<number | undefined> {
+  const body: unknown = await response.json().catch(() => undefined);
+  const code = asRecord(asRecord(body)?.error)?.code;
+  return typeof code === "number" ? code : undefined;
+}
+
 export class MetaCloudApiError extends Error {
   readonly failureClass: DispatchFailureClass;
 
-  constructor(readonly status: number, message: string, readonly retryAfterMs?: number) {
+  constructor(readonly status: number, message: string, readonly retryAfterMs?: number, readonly providerCode?: number) {
     super(message);
     this.name = "MetaCloudApiError";
-    this.failureClass = status === 429
+    this.failureClass = status === 429 || (providerCode !== undefined && RATE_LIMIT_CODES.has(providerCode))
       ? "PROVIDER_LIMIT"
       : status >= 500
         ? "TRANSIENT"
@@ -188,14 +200,17 @@ export class MetaCloudApi implements WhatsAppProvider {
           ...(message.callbackData ? { biz_opaque_callback_data: message.callbackData } : {}),
           ...this.toProviderPayload(message.message),
         }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       },
     );
 
     if (!response.ok) {
+      const code = await providerErrorCode(response);
       throw new MetaCloudApiError(
         response.status,
-        `Meta send failed with status ${response.status}.`,
+        `Meta send failed with status ${response.status}${code === undefined ? "" : ` (code ${code})`}.`,
         response.status === 429 ? retryAfterMilliseconds(response.headers.get("retry-after")) : undefined,
+        code,
       );
     }
     const payload = (await response.json()) as { messages?: Array<{ id?: string }> };
@@ -229,6 +244,7 @@ export class MetaCloudApi implements WhatsAppProvider {
           const errorReason = errors
             .map((error) => asRecord(error)?.message)
             .find((message): message is string => typeof message === "string");
+          const errorCode = errors.map((error) => asRecord(error)?.code).find((code): code is number => typeof code === "number");
           const callbackData = typeof status.biz_opaque_callback_data === "string" ? status.biz_opaque_callback_data : undefined;
           normalized.push({
             providerMessageId,
@@ -236,6 +252,7 @@ export class MetaCloudApi implements WhatsAppProvider {
             occurredAt,
             ...(callbackData ? { callbackData } : {}),
             ...(errorReason ? { errorReason } : {}),
+            ...(errorCode === undefined ? {} : { errorCode }),
           });
         }
       }

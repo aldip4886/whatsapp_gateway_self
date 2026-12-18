@@ -14,6 +14,10 @@ import { createWebhookStatusProcessor } from "./webhook-status-processor.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
 import { startPolling } from "./polling.js";
 import { ConversationRecorder } from "./conversation-recorder.js";
+import { ReplySender, recoverReplies } from "./reply-sender.js";
+import { PrismaConversationReplyRepository } from "../adapters/database/conversation-reply-repository.js";
+import { BullMqReplyQueue, CONVERSATION_REPLY_QUEUE, type ReplyJob } from "../adapters/queue/bullmq-reply-queue.js";
+import { ReplyPolicy } from "../modules/conversations/application/reply-policy.js";
 import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
 import { PrismaAuditWriter } from "../adapters/database/audit-writer.js";
 import { PrismaCampaignStateStore } from "../adapters/database/campaign-state-store.js";
@@ -23,6 +27,7 @@ import { ScheduledCampaignRunner } from "../modules/campaigns/application/schedu
 import { TemplateCatalog } from "../modules/templates/application/template-catalog.js";
 
 const SCHEDULE_POLL_INTERVAL_MS = 15_000;
+const REPLY_RECOVERY_INTERVAL_MS = 30_000;
 const RETENTION_INTERVAL_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -128,7 +133,7 @@ worker = new Worker<DispatchJob>(CAMPAIGN_DISPATCH_QUEUE, async (job, token) => 
   }
 
   try {
-    await send({ ...data, senderId: phoneNumberId });
+    await send({ ...data, senderId: phoneNumberId }, { isLastAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) });
   } catch (error) {
     if (error instanceof MetaCloudApiError && error.status === 429 && error.retryAfterMs !== undefined) {
       await worker.rateLimit(Math.max(1, error.retryAfterMs));
@@ -147,10 +152,11 @@ worker = new Worker<DispatchJob>(CAMPAIGN_DISPATCH_QUEUE, async (job, token) => 
 });
 const webhookEvents = new PrismaWebhookEventStore(database);
 const conversations = new PrismaConversationRepository(database);
+const replies = new PrismaConversationReplyRepository(database);
 const webhookWorker = createWebhookProcessingWorker(
   redisConnection(config.redisUrl),
   webhookEvents,
-  createWebhookStatusProcessor(provider, database, new ConversationRecorder(conversations)),
+  createWebhookStatusProcessor(provider, database, new ConversationRecorder(conversations), replies),
 );
 
 const audit = new PrismaAuditWriter(database);
@@ -170,6 +176,18 @@ const scheduledCampaigns = new ScheduledCampaignRunner({
 });
 const schedulePolling = startPolling(() => scheduledCampaigns.runDue(), SCHEDULE_POLL_INTERVAL_MS, (error) => {
   console.error(JSON.stringify({ event: "campaign_schedule_poll_failed", message: error instanceof Error ? error.message : String(error) }));
+});
+
+const templates = new TemplateCatalog(new PrismaTemplateRepository(database), audit);
+const replySender = new ReplySender({ store: replies, policy: new ReplyPolicy({ consent, templates }), provider });
+const replyWorker = new Worker<ReplyJob>(
+  CONVERSATION_REPLY_QUEUE,
+  (job) => replySender.send(job.data.replyId, job.attemptsMade + 1 >= (job.opts.attempts ?? 1)),
+  { connection: redisConnection(config.redisUrl), concurrency: workerConcurrency, limiter: { max: rateLimitMax, duration: rateLimitDurationMs } },
+);
+const replyQueue = new BullMqReplyQueue(redisConnection(config.redisUrl));
+const replyRecovery = startPolling(() => recoverReplies({ store: replies, queue: replyQueue }), REPLY_RECOVERY_INTERVAL_MS, (error) => {
+  console.error(JSON.stringify({ event: "conversation_reply_recovery_failed", errorType: error instanceof Error ? error.name : "unknown" }));
 });
 
 const retention = startPolling(async () => {
@@ -192,12 +210,19 @@ webhookWorker.on("error", (error) => {
   console.error(JSON.stringify({ event: "webhook_worker_error", message: error.message }));
 });
 
+replyWorker.on("failed", (job, error) => {
+  console.error(JSON.stringify({ event: "conversation_reply_job_failed", jobId: job?.id, attemptsMade: job?.attemptsMade, errorType: error.name }));
+});
+replyWorker.on("error", (error) => {
+  console.error(JSON.stringify({ event: "conversation_reply_worker_error", message: error.message }));
+});
+
 let closing = false;
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
-  await Promise.all([worker.close(), webhookWorker.close(), schedulePolling.close(), retention.close()]);
-  await dispatchQueue.close();
+  await Promise.all([worker.close(), webhookWorker.close(), schedulePolling.close(), retention.close(), replyWorker.close(), replyRecovery.close()]);
+  await Promise.all([dispatchQueue.close(), replyQueue.close()]);
   await database.$disconnect();
 }
 process.once("SIGINT", () => void shutdown());

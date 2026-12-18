@@ -17,6 +17,8 @@ export type NormalizedStatusEvent = {
   occurredAt: Date;
   callbackData?: string;
   errorReason?: string;
+  /** Meta's numeric error code. */
+  errorCode?: number;
 };
 
 export type NormalizedReplyEvent = {

@@ -17,11 +17,14 @@ export function MainNavigation() {
     let isCurrent = true;
     loadSession().then((loaded) => {
       if (!isCurrent) return;
-      if (loaded) setSession(loaded);
-      else window.location.replace(SIGN_IN_PAGE);
+      if (!loaded) { window.location.replace(SIGN_IN_PAGE); return; }
+      setSession(loaded);
+      // The start page is the contact import, which not every role can use.
+      const [first, ...others] = navigationFor(loaded.permissions);
+      if (pathname === "/" && first && ![first, ...others].some(({ href }) => href === "/")) window.location.replace(first.href);
     }, () => { if (isCurrent) setError("Sesi gagal dimuat. Periksa koneksi ke server, lalu muat ulang halaman."); });
     return () => { isCurrent = false; };
-  }, [isSignInPage]);
+  }, [isSignInPage, pathname]);
 
   async function leave() {
     setError("");

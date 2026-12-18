@@ -2,6 +2,7 @@ import { requirePermission, type AuthorizationContext } from "../../../platform/
 import { fixedMessage } from "../../campaigns/domain/personalization.js";
 import { renderTemplatePreview } from "../../templates/application/template-preview.js";
 import type { InboundMessageKind } from "../../whatsapp/domain/provider.js";
+import { replyWindowClosesAt, type ConversationReply, type ReplyStatus } from "../domain/reply.js";
 import type {
   CampaignMessageStatus,
   CampaignThreadMessage,
@@ -16,6 +17,9 @@ const DEFAULT_PAGE_SIZE = 25;
 const DEFAULT_THREAD_SIZE = 50;
 const MAX_LIMIT = 100;
 const MAX_PAGE = 100_000;
+const MAX_SEARCH_LENGTH = 100;
+/** PostgreSQL integer. */
+const MAX_COUNT = 2_147_483_647;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 type EntryContent = { text: string | null; templateName?: string; media?: { url: string; fileName?: string } };
@@ -38,21 +42,42 @@ export type ConversationEntry =
       failureReason: string | null;
       campaign: { id: string; name: string };
       occurredAt: Date;
+    })
+  | (EntryContent & {
+      id: string;
+      direction: "OUTBOUND";
+      kind: "TEXT" | "TEMPLATE";
+      status: ReplyStatus;
+      failureCode: string | null;
+      author: { id: string; name: string | null };
+      occurredAt: Date;
     });
 
+/** Whether free text can still be sent. The remaining time does not depend on the client's clock. */
+export type ReplyWindow = { closesAt: Date | null; remainingMs: number };
+
 export type ConversationPage = { conversations: readonly ConversationSummary[]; total: number; page: number; limit: number };
-export type ConversationThread = { conversation: ConversationSummary; messages: readonly ConversationEntry[]; nextCursor: string | null };
+export type ConversationThread = { conversation: ConversationSummary; replyWindow: ReplyWindow; messages: readonly ConversationEntry[]; nextCursor: string | null };
 
 /** Read access to stored conversations. */
 export class ConversationService {
-  constructor(private readonly repository: ConversationRepository) {}
+  constructor(private readonly repository: ConversationRepository, private readonly now: () => Date = () => new Date()) {}
 
-  async list(context: AuthorizationContext, query: { page?: number; limit?: number }): Promise<ConversationPage> {
+  async list(context: AuthorizationContext, query: { page?: number; limit?: number; search?: string }): Promise<ConversationPage> {
     requirePermission(context, "conversation:read");
     const page = query.page ?? 1;
     if (!Number.isSafeInteger(page) || page < 1 || page > MAX_PAGE) throw new Error(`Invalid page: it must be between 1 and ${MAX_PAGE}.`);
     const limit = checkedLimit(query.limit ?? DEFAULT_PAGE_SIZE);
-    return { ...await this.repository.list(context.organizationId, { page, limit }), page, limit };
+    const search = query.search?.trim().slice(0, MAX_SEARCH_LENGTH);
+    return { ...await this.repository.list(context.organizationId, { page, limit, ...(search ? { search } : {}) }), page, limit };
+  }
+
+  /** Marks the first `count` customer messages as read for the whole team. */
+  async markRead(context: AuthorizationContext, conversationId: string, count: number): Promise<void> {
+    requirePermission(context, "conversation:read");
+    if (!Number.isSafeInteger(count) || count < 0 || count > MAX_COUNT) throw new Error("Invalid count: use the inboundCount of the conversation.");
+    if (!UUID.test(conversationId)) throw new Error("Conversation was not found.");
+    await this.repository.markRead(context.organizationId, conversationId, count);
   }
 
   /** One conversation with its newest messages; `nextCursor` as `before` continues with older ones. */
@@ -65,16 +90,19 @@ export class ConversationService {
 
     // One more than asked from each source shows whether older messages remain.
     const threadQuery = { limit: limit + 1, ...(before ? { before } : {}) };
-    const [inbound, campaignMessages] = await Promise.all([
+    const [inbound, replies, campaignMessages] = await Promise.all([
       this.repository.listInbound(conversation.id, threadQuery),
+      this.repository.listReplies(conversation.id, threadQuery),
       conversation.contact
         ? this.repository.listCampaignMessages({ organizationId: context.organizationId, senderId: conversation.senderId, contactId: conversation.contact.id }, threadQuery)
         : [],
     ]);
-    const entries = [...inbound.map(inboundEntry), ...campaignMessages.map(campaignEntry)].sort(newestFirst);
+    const entries = [...inbound.map(inboundEntry), ...replies.map(replyEntry), ...campaignMessages.map(campaignEntry)].sort(newestFirst);
     const messages = entries.slice(0, limit);
     const last = messages.at(-1);
-    return { conversation, messages, nextCursor: entries.length > limit && last ? encodeCursor(last) : null };
+    const closesAt = replyWindowClosesAt(conversation.lastInboundAt);
+    const replyWindow = { closesAt, remainingMs: Math.max(0, (closesAt?.getTime() ?? 0) - this.now().getTime()) };
+    return { conversation, replyWindow, messages, nextCursor: entries.length > limit && last ? encodeCursor(last) : null };
   }
 }
 
@@ -102,6 +130,10 @@ function decodeCursor(value: string): ThreadCursor {
 
 function inboundEntry(message: StoredInboundMessage): ConversationEntry {
   return { ...message, direction: "INBOUND" };
+}
+
+function replyEntry({ templateName, ...reply }: ConversationReply): ConversationEntry {
+  return { ...reply, direction: "OUTBOUND", ...(templateName === null ? {} : { templateName }) };
 }
 
 function campaignEntry({ message, templateBody, ...rest }: CampaignThreadMessage): ConversationEntry {

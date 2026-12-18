@@ -39,6 +39,7 @@ export function signInErrorMessage(code: string | null): string | null {
 type NavigationItem = { href: string; label: string; permission: string };
 
 const NAVIGATION: readonly NavigationItem[] = [
+  { href: "/inbox", label: "Percakapan", permission: "conversation:read" },
   { href: "/", label: "Import kontak", permission: "contact:write" },
   { href: "/participants", label: "Daftar peserta", permission: "contact:write" },
   { href: "/campaigns", label: "Campaign", permission: "campaign:read" },

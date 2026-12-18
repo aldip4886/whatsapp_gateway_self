@@ -6,6 +6,7 @@ import type { StoredWebhookEvent } from "./webhook-processing-worker.js";
 import { completeCampaignIfSettled } from "./campaign-completion.js";
 import { recordAccountEvents } from "./account-event-recorder.js";
 import { recordOptOuts } from "./opt-out-recorder.js";
+import { REPLY_CALLBACK_PREFIX } from "./reply-sender.js";
 import type { ConversationRecorder } from "./conversation-recorder.js";
 
 const priorStatuses: Record<NormalizedStatusEvent["status"], MessageSendStatus[]> = {
@@ -15,10 +16,18 @@ const priorStatuses: Record<NormalizedStatusEvent["status"], MessageSendStatus[]
   FAILED: ["SENDING", "UNKNOWN", "RETRYABLE", "SENT"],
 };
 
+export interface ReplyStatusStore {
+  /** Returns false when the message is not a reply. */
+  recordStatus(event: NormalizedStatusEvent, replyId: string | undefined): Promise<boolean>;
+}
+
+const REPLY_CALLBACK = new RegExp(`^${REPLY_CALLBACK_PREFIX}([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$`);
+
 export function createWebhookStatusProcessor(
   provider: MetaCloudApi,
   database: DatabaseClient,
   conversations: Pick<ConversationRecorder, "record">,
+  replyStatuses: ReplyStatusStore,
 ) {
   return async (event: StoredWebhookEvent): Promise<void> => {
     if (event.provider !== "whatsapp") throw new Error(`Unsupported webhook provider: ${event.provider}.`);
@@ -49,6 +58,12 @@ export function createWebhookStatusProcessor(
     }
     if (accountEvents.length > 0) await recordAccountEvents(database, event, accountEvents);
     for (const status of statuses) {
+      const replyId = status.callbackData?.match(REPLY_CALLBACK)?.[1];
+      if (replyId) {
+        // A reply that is gone was removed by the retention period.
+        await replyStatuses.recordStatus(status, replyId);
+        continue;
+      }
       const result = await database.messageSendOutcome.updateMany({
         where: {
           OR: [
@@ -74,6 +89,7 @@ export function createWebhookStatusProcessor(
           },
           select: { status: true },
         });
+        if (!knownOutcome && await replyStatuses.recordStatus(status, undefined)) continue;
         if (!knownOutcome) throw new Error(`No send outcome found yet for provider message ${status.providerMessageId}.`);
       }
       const matchedOutcome = await database.messageSendOutcome.findFirst({

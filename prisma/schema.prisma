@@ -66,6 +66,16 @@ enum TeamRole {
   AGENT
 }
 
+enum ReplyStatus {
+  QUEUED
+  SENDING
+  UNKNOWN
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
 enum MessageSendStatus {
   SENDING
   UNKNOWN
@@ -499,11 +509,15 @@ model Conversation {
   lastMessageAt  DateTime
   /// When the customer last wrote; system notices do not count.
   lastInboundAt  DateTime?
+  /// Customer messages received so far, and how many of them the team has seen.
+  inboundCount   Int       @default(0)
+  readCount      Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   sender         Sender    @relation(fields: [senderId], references: [id], onDelete: Restrict)
   contact        Contact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
   messages       ConversationMessage[]
+  replies        ConversationReply[]
 
   @@unique([senderId, contactId])
   @@unique([senderId, providerUserId])
@@ -528,6 +542,32 @@ model ConversationMessage {
 
   @@index([conversationId, occurredAt, id])
   @@index([occurredAt])
+}
+
+/// A message from the team to a customer. Deleted after MESSAGE_RETENTION_DAYS.
+model ConversationReply {
+  id                String       @id @default(uuid()) @db.Uuid
+  conversationId    String       @db.Uuid
+  organizationId    String       @db.Uuid
+  /// Chosen by the client, so that a repeated request sends one message.
+  key               String       @db.Uuid
+  /// The session's user: a TeamMember, or the development user.
+  authorId          String       @db.Uuid
+  message           Json
+  /// What the customer sees; null when a template's body is not known.
+  text              String?
+  status            ReplyStatus
+  providerMessageId String?      @unique
+  /// A gateway reason such as WINDOW_CLOSED, or Meta's numeric error code.
+  failureCode       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@index([conversationId, createdAt, id])
+  @@index([status, updatedAt])
+  @@index([createdAt])
 }
 
 model AuditLog {

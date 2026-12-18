@@ -1,4 +1,5 @@
 import type { CampaignMessage } from "../../campaigns/domain/personalization.js";
+import type { ConversationReply } from "./reply.js";
 import type { InboundMessageKind, NormalizedInboundMessage } from "../../whatsapp/domain/provider.js";
 
 export type InboundMediaDetails = { providerMediaId: string; mimeType?: string; fileName?: string };
@@ -29,6 +30,8 @@ export type CampaignThreadMessage = {
   templateBody: string | null;
 };
 
+export type LastMessage = { direction: "INBOUND" | "OUTBOUND"; kind: InboundMessageKind | "TEMPLATE"; text: string | null; occurredAt: Date };
+
 export type ConversationSummary = {
   id: string;
   senderId: string;
@@ -39,7 +42,10 @@ export type ConversationSummary = {
   lastMessageAt: Date;
   /** When the customer last wrote; the 24-hour reply window starts here. */
   lastInboundAt: Date | null;
-  lastMessage: StoredInboundMessage | null;
+  /** Customer messages received so far; sent back to mark them as read. */
+  inboundCount: number;
+  unreadCount: number;
+  lastMessage: LastMessage | null;
 };
 
 /** A position in a thread: messages before it are older, or equally old with a smaller ID. */
@@ -47,8 +53,12 @@ export type ThreadCursor = { occurredAt: Date; id: string };
 export type ThreadQuery = { before?: ThreadCursor; limit: number };
 
 export interface ConversationRepository {
-  list(organizationId: string, query: { page: number; limit: number }): Promise<{ conversations: readonly ConversationSummary[]; total: number }>;
+  list(organizationId: string, query: { page: number; limit: number; search?: string }): Promise<{ conversations: readonly ConversationSummary[]; total: number }>;
   find(organizationId: string, conversationId: string): Promise<ConversationSummary | null>;
+  /** Never lowers the count, so an older page cannot make messages unread again. */
+  markRead(organizationId: string, conversationId: string, count: number): Promise<void>;
+  /** Replies of the team, newest first. */
+  listReplies(conversationId: string, query: ThreadQuery): Promise<readonly ConversationReply[]>;
   /** Newest first. */
   listInbound(conversationId: string, query: ThreadQuery): Promise<readonly StoredInboundMessage[]>;
   /** Campaign messages handed to WhatsApp for this contact and sender, newest first. */
@@ -62,4 +72,4 @@ export interface InboundMessageStore {
   storeInbound(message: NormalizedInboundMessage): Promise<StoreInboundResult>;
 }
 
-export type PurgeResult = { messages: number; conversations: number; webhookPayloads: number };
+export type PurgeResult = { messages: number; replies: number; conversations: number; webhookPayloads: number };

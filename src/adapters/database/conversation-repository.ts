@@ -8,12 +8,15 @@ import type {
   ConversationSummary,
   InboundMediaDetails,
   InboundMessageStore,
+  LastMessage,
   PurgeResult,
   StoredInboundMessage,
   StoreInboundResult,
   ThreadQuery,
 } from "../../modules/conversations/domain/conversation.js";
 import type { NormalizedInboundMessage } from "../../modules/whatsapp/domain/provider.js";
+import type { ReplyMessage } from "../../modules/conversations/domain/reply.js";
+import { PrismaConversationReplyRepository } from "./conversation-reply-repository.js";
 import type { DatabaseClient } from "./prisma-client.js";
 
 type Transaction = Prisma.TransactionClient;
@@ -31,7 +34,10 @@ const summarySelect = {
   lastMessageAt: true,
   lastInboundAt: true,
   contact: { select: { id: true, phoneE164: true, name: true } },
+  inboundCount: true,
+  readCount: true,
   messages: { select: messageSelect, orderBy: newestFirst, take: 1 },
+  replies: { select: { message: true, text: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
 } satisfies Prisma.ConversationSelect;
 
 function toMessage({ media, ...row }: Prisma.ConversationMessageGetPayload<{ select: typeof messageSelect }>): StoredInboundMessage {
@@ -39,8 +45,27 @@ function toMessage({ media, ...row }: Prisma.ConversationMessageGetPayload<{ sel
   return { ...row, media: media as InboundMediaDetails | null };
 }
 
-function toSummary({ messages, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
-  return { ...row, lastMessage: messages[0] ? toMessage(messages[0]) : null };
+function toSummary({ messages: [message], replies: [reply], readCount, ...row }: Prisma.ConversationGetPayload<{ select: typeof summarySelect }>): ConversationSummary {
+  const inbound: LastMessage | null = message ? { direction: "INBOUND", kind: message.kind, text: message.text, occurredAt: message.occurredAt } : null;
+  const outbound: LastMessage | null = reply
+    ? { direction: "OUTBOUND", kind: (reply.message as ReplyMessage).kind === "text" ? "TEXT" : "TEMPLATE", text: reply.text, occurredAt: reply.createdAt }
+    : null;
+  const isReplyNewer = outbound !== null && (inbound === null || outbound.occurredAt > inbound.occurredAt);
+  return { ...row, unreadCount: Math.max(0, row.inboundCount - readCount), lastMessage: isReplyNewer ? outbound : inbound };
+}
+
+/** Matches a name, or a number as people write it: 0812…, 62812… or +62 812…. */
+function searchFilter(search: string): Prisma.ConversationWhereInput {
+  const contains = { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
+  const digits = /^[\d\s+().-]+$/.test(search) ? search.replace(/\D/g, "") : "";
+  const numbers = digits.length < 3 ? [] : [...new Set([digits, digits.replace(/^0/, "62")])];
+  return {
+    OR: [
+      { profileName: contains },
+      { contact: { name: contains } },
+      ...numbers.map((number) => ({ contact: { phoneE164: { contains: number } } })),
+    ],
+  };
 }
 
 function latest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
@@ -51,8 +76,8 @@ function latest(...dates: ReadonlyArray<Date | null | undefined>): Date | null {
 export class PrismaConversationRepository implements ConversationRepository, InboundMessageStore {
   constructor(private readonly database: DatabaseClient) {}
 
-  async list(organizationId: string, { page, limit }: { page: number; limit: number }) {
-    const where = { organizationId };
+  async list(organizationId: string, { page, limit, search }: { page: number; limit: number; search?: string }) {
+    const where = { organizationId, ...(search ? searchFilter(search) : {}) };
     const [rows, total] = await Promise.all([
       this.database.conversation.findMany({ where, orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit, select: summarySelect }),
       this.database.conversation.count({ where }),
@@ -63,6 +88,14 @@ export class PrismaConversationRepository implements ConversationRepository, Inb
   async find(organizationId: string, conversationId: string): Promise<ConversationSummary | null> {
     const row = await this.database.conversation.findFirst({ where: { id: conversationId, organizationId }, select: summarySelect });
     return row && toSummary(row);
+  }
+
+  async markRead(organizationId: string, conversationId: string, count: number): Promise<void> {
+    await this.database.conversation.updateMany({ where: { id: conversationId, organizationId, readCount: { lt: count }, inboundCount: { gte: count } }, data: { readCount: count } });
+  }
+
+  async listReplies(conversationId: string, query: ThreadQuery) {
+    return new PrismaConversationReplyRepository(this.database).list(conversationId, query);
   }
 
   async listInbound(conversationId: string, { before, limit }: ThreadQuery): Promise<readonly StoredInboundMessage[]> {
@@ -172,17 +205,19 @@ export class PrismaConversationRepository implements ConversationRepository, Inb
   /** Deletes message content older than the cutoff, wherever the gateway keeps it. */
   async purgeBefore(cutoff: Date): Promise<PurgeResult> {
     const messages = await this.database.conversationMessage.deleteMany({ where: { occurredAt: { lt: cutoff } } });
+    const replies = await this.database.conversationReply.deleteMany({ where: { createdAt: { lt: cutoff } } });
     // One statement: PostgreSQL then rechecks the date of a conversation that a new message is just updating.
     const conversations = await this.database.$executeRaw`
       DELETE FROM "Conversation" AS conversation
       WHERE conversation."lastMessageAt" < ${cutoff.toISOString()}::timestamptz AT TIME ZONE 'UTC'
-        AND NOT EXISTS (SELECT 1 FROM "ConversationMessage" AS message WHERE message."conversationId" = conversation."id")`;
+        AND NOT EXISTS (SELECT 1 FROM "ConversationMessage" AS message WHERE message."conversationId" = conversation."id")
+        AND NOT EXISTS (SELECT 1 FROM "ConversationReply" AS reply WHERE reply."conversationId" = conversation."id")`;
     // The row stays: account events refer to it and its event ID recognizes redeliveries.
     const webhookPayloads = await this.database.webhookEvent.updateMany({
       where: { receivedAt: { lt: cutoff }, NOT: { payload: { equals: {} } } },
       data: { payload: {} },
     });
-    return { messages: messages.count, conversations, webhookPayloads: webhookPayloads.count };
+    return { messages: messages.count, replies: replies.count, conversations, webhookPayloads: webhookPayloads.count };
   }
 }
 
@@ -245,15 +280,20 @@ async function openConversation(transaction: Transaction, sender: SenderScope, c
     ...(profileName ? { profileName } : {}),
     lastMessageAt: latest(occurredAt, existing?.lastMessageAt, merged?.lastMessageAt) ?? occurredAt,
     lastInboundAt: latest(writtenAt, existing?.lastInboundAt, merged?.lastInboundAt),
+    inboundCount: (existing?.inboundCount ?? 0) + (merged?.inboundCount ?? 0) + (writtenAt ? 1 : 0),
+    ...(merged ? { readCount: { increment: merged.readCount } } : {}),
   };
   const select = { id: true, contactId: true };
   return existing
     ? transaction.conversation.update({ where: { id: existing.id }, data, select })
-    : transaction.conversation.create({ data: { ...data, organizationId: sender.organizationId, senderId: sender.id }, select });
+    : transaction.conversation.create({ data: { ...data, readCount: 0, organizationId: sender.organizationId, senderId: sender.id }, select });
 }
 
 async function mergeInto(transaction: Transaction, source: ConversationRow, targetId: string): Promise<void> {
+  // A reply being stored holds this row; after the lock it is visible below, and no new one can be added.
+  await transaction.$executeRaw`SELECT 1 FROM "Conversation" WHERE "id" = ${source.id}::uuid FOR UPDATE`;
   await transaction.conversationMessage.updateMany({ where: { conversationId: source.id }, data: { conversationId: targetId } });
+  await transaction.conversationReply.updateMany({ where: { conversationId: source.id }, data: { conversationId: targetId } });
   await transaction.conversation.delete({ where: { id: source.id } });
 }
 

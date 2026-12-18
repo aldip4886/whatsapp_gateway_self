@@ -15,7 +15,7 @@ export interface MessageOutcomeStore {
 }
 
 export function createWhatsAppSendProcessor(provider: WhatsAppProvider, outcomes: MessageOutcomeStore) {
-  return async (job: DispatchJob): Promise<void> => {
+  return async (job: DispatchJob, { isLastAttempt = false }: { isLastAttempt?: boolean } = {}): Promise<void> => {
     let result: Awaited<ReturnType<WhatsAppProvider["send"]>>;
     try {
       result = await provider.send({
@@ -26,7 +26,9 @@ export function createWhatsAppSendProcessor(provider: WhatsAppProvider, outcomes
       });
     } catch (error) {
       const failureClass = classifyProviderError(error);
-      if (failureClass === "PROVIDER_LIMIT") {
+      // With a retry time the queue pauses and does not use up an attempt.
+      const isRetried = !isLastAttempt || (error as { retryAfterMs?: number }).retryAfterMs !== undefined;
+      if (failureClass === "PROVIDER_LIMIT" && isRetried) {
         await outcomes.record({ idempotencyKey: job.idempotencyKey, status: "RETRYABLE", failureClass, errorReason: error instanceof Error ? error.message : "Provider rate limit." }, job);
         throw error;
       }

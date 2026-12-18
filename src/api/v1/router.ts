@@ -21,6 +21,8 @@ import type { CampaignQueryService } from "../../modules/campaigns/application/c
 import type { SenderDirectory } from "../../modules/whatsapp/application/sender-directory.js";
 import type { AccountEventLog } from "../../modules/whatsapp/application/account-event-log.js";
 import type { ConversationService } from "../../modules/conversations/application/conversation-service.js";
+import { ReplyRefusedError, type ReplyService } from "../../modules/conversations/application/reply-service.js";
+import type { ReplyMessage } from "../../modules/conversations/domain/reply.js";
 import type { TeamService } from "../../modules/team/application/team-service.js";
 import { handleSignInRequest, type SignInRoutes } from "./auth-routes.js";
 import type { TemplateCategory, TemplateStatus } from "../../modules/templates/domain/types.js";
@@ -52,7 +54,8 @@ export type ApiDependencies = {
   campaignQueries?: Pick<CampaignQueryService, "list" | "get">;
   senders?: Pick<SenderDirectory, "listActive">;
   accountEvents?: Pick<AccountEventLog, "listRecent">;
-  conversations?: Pick<ConversationService, "list" | "get">;
+  conversations?: Pick<ConversationService, "list" | "get" | "markRead">;
+  replies?: Pick<ReplyService, "send" | "listTemplates">;
   team?: Pick<TeamService, "list" | "invite" | "changeRole" | "deactivate" | "describe">;
   /** Absent when Google sign-in is not configured. */
   signIn?: SignInRoutes;
@@ -204,7 +207,23 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/conversations" && dependencies.conversations) {
-      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25) }));
+      return json(await dependencies.conversations.list(context, { page: paginationValue(url, "page", 1), limit: paginationValue(url, "limit", 25), ...(url.searchParams.has("query") ? { search: url.searchParams.get("query")! } : {}) }));
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/reply-templates" && dependencies.replies) {
+      return json({ templates: await dependencies.replies.listTemplates(context) });
+    }
+    const [, conversationId, conversationAction] = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)\/(replies|read)$/) ?? [];
+    if (request.method === "POST" && conversationId && conversationAction === "replies" && dependencies.replies) {
+      const { key, message: requested } = await parseJson(request);
+      const message = replyMessage(requested);
+      if (typeof key !== "string" || !message) return json({ error: "key and a text or template message are required" }, 400);
+      return json(await dependencies.replies.send(context, conversationId, { key, message }), 202);
+    }
+    if (request.method === "POST" && conversationId && conversationAction === "read" && dependencies.conversations) {
+      const { count } = await parseJson(request);
+      if (typeof count !== "number") return json({ error: "count is required" }, 400);
+      await dependencies.conversations.markRead(context, conversationId, count);
+      return new Response(null, { status: 204 });
     }
     const conversationMatch = url.pathname.match(/^\/api\/v1\/conversations\/([^/]+)$/);
     if (request.method === "GET" && conversationMatch && dependencies.conversations) {
@@ -363,6 +382,7 @@ export async function handleApiRequest(request: Request, dependencies: ApiDepend
 
     return json({ error: "Not found" }, 404);
   } catch (error) {
+    if (error instanceof ReplyRefusedError) return json({ error: error.message, code: error.code }, 409);
     const message = error instanceof Error ? error.message : "Request failed.";
     if (message.startsWith("Authentication")) return json({ error: message }, 401);
     if (message.startsWith("Permission denied")) return json({ error: message }, 403);
@@ -495,6 +515,14 @@ function campaignMessage(value: unknown): CampaignMessage | undefined {
     };
   }
   return undefined;
+}
+
+/** Text, or a template whose values are all fixed text. */
+function replyMessage(value: unknown): ReplyMessage | undefined {
+  const message = campaignMessage(value);
+  if (message?.kind === "text") return message;
+  if (message?.kind !== "template" || !isStringRecord(message.variables)) return undefined;
+  return { kind: "template", templateId: message.templateId, language: message.language, variables: message.variables };
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {

@@ -46,6 +46,10 @@ import { SenderDirectory } from "../modules/whatsapp/application/sender-director
 import { AccountEventLog } from "../modules/whatsapp/application/account-event-log.js";
 import { PrismaAccountEventRepository } from "../adapters/database/account-event-repository.js";
 import { ConversationService } from "../modules/conversations/application/conversation-service.js";
+import { PrismaConversationReplyRepository } from "../adapters/database/conversation-reply-repository.js";
+import { BullMqReplyQueue } from "../adapters/queue/bullmq-reply-queue.js";
+import { ReplyPolicy } from "../modules/conversations/application/reply-policy.js";
+import { ReplyService } from "../modules/conversations/application/reply-service.js";
 import { PrismaConversationRepository } from "../adapters/database/conversation-repository.js";
 import { GoogleIdentityProvider, type GoogleSignInConfig } from "../adapters/google/google-identity.js";
 import { PrismaSignInStore } from "../adapters/database/sign-in-store.js";
@@ -122,6 +126,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
   const database = createDatabaseClient();
   const queue = new BullMqDispatchQueue(redisConnection(options.redisUrl));
   const webhookQueue = new BullMqWebhookQueue(redisConnection(options.redisUrl));
+  const replyQueue = new BullMqReplyQueue(redisConnection(options.redisUrl));
   const audit = new PrismaAuditWriter(database);
   const templateRepository = new PrismaTemplateRepository(database);
   const templates = new TemplateCatalog(templateRepository, audit);
@@ -161,7 +166,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     rateLimiter: new InMemoryRateLimiter(100, 60_000),
     webhook: webhookHandler,
     analytics: new CampaignAnalyticsService(new PrismaCampaignAnalyticsRepository(database)),
-    queueOperations: new QueueOperations([queue, webhookQueue]),
+    queueOperations: new QueueOperations([queue, webhookQueue, replyQueue]),
     consent: consentService,
     contactImports: contactImportService,
     participantLists: new ParticipantListService(new PrismaParticipantListRepository(database), audit, options.activeSenderId),
@@ -171,6 +176,12 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
     senders: new SenderDirectory(new PrismaSenderRepository(database)),
     accountEvents: new AccountEventLog(new PrismaAccountEventRepository(database)),
     conversations: new ConversationService(new PrismaConversationRepository(database)),
+    replies: new ReplyService({
+      store: new PrismaConversationReplyRepository(database),
+      queue: replyQueue,
+      policy: new ReplyPolicy({ consent: new PrismaConsentPolicy(database), templates }),
+      templates: templateRepository,
+    }),
     team: new TeamService(new PrismaTeamRepository(database)),
     ...(options.googleSignIn ? { signIn: googleSignInRoutes(database, options.googleSignIn, options.activeSenderId) } : {}),
     health: new HealthChecks([
@@ -184,6 +195,7 @@ export function createApplication(options: { databaseUrl?: string; redisUrl: str
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
       await queue.close();
       await webhookQueue.close();
+      await replyQueue.close();
       await database.$disconnect();
     },
   };
