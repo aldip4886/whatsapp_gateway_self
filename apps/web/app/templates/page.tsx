@@ -51,7 +51,7 @@ export default function TemplatesPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "48px auto", fontFamily: "system-ui" }}>
+    <main className="page">
       <h1>Katalog template</h1>
       <p>Template WhatsApp yang dapat dipakai campaign. Sinkronisasi mengambil status, variabel, dan isi body terbaru dari Meta.</p>
       <button onClick={sync} disabled={syncing || loading}>{syncing ? "Menyinkronkan…" : "Sinkronkan dari Meta"}</button>
@@ -81,7 +81,7 @@ export default function TemplatesPage() {
       ) : templates.length === 0 && !error ? (
         <p>Katalog masih kosong. Jalankan sinkronisasi untuk mengambil template dari Meta.</p>
       ) : templates.length > 0 && (
-        <table>
+        <div className="card table-wrap" style={{ padding: 0 }}><table>
           <thead>
             <tr><th>Nama</th><th>Bahasa</th><th>Kategori</th><th>Status</th><th>Variabel</th><th>Body</th></tr>
           </thead>
@@ -90,14 +90,14 @@ export default function TemplatesPage() {
               <tr key={template.id}>
                 <td><code>{template.providerTemplateId}</code></td>
                 <td>{template.language}</td>
-                <td>{template.category}</td>
-                <td>{templateStatusLabel(template.status)}</td>
+                <td><span className={`chip ${template.category === "MARKETING" ? "gold" : "blue"}`}>{template.category === "MARKETING" ? "Promosi" : template.category === "UTILITY" ? "Utilitas" : template.category}</span></td>
+                <td><span className={`chip ${template.status === "APPROVED" ? "green" : template.status === "REJECTED" ? "red" : "gold"}`}>{templateStatusLabel(template.status)}</span></td>
                 <td>{template.variables.length === 0 ? "—" : template.variables.join(", ")}</td>
                 <td title={template.body}>{excerpt(template.body)}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </main>
   );

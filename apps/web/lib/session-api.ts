@@ -36,16 +36,18 @@ export function signInErrorMessage(code: string | null): string | null {
   return code ? SIGN_IN_ERRORS.get(code) ?? "Gagal masuk. Silakan coba lagi." : null;
 }
 
-type NavigationItem = { href: string; label: string; permission: string };
+type NavigationItem = { href: string; label: string; permission: string; icon: string };
 
 const NAVIGATION: readonly NavigationItem[] = [
-  { href: "/inbox", label: "Percakapan", permission: "conversation:read" },
-  { href: "/", label: "Import kontak", permission: "contact:write" },
-  { href: "/participants", label: "Daftar peserta", permission: "contact:write" },
-  { href: "/campaigns", label: "Campaign", permission: "campaign:read" },
-  { href: "/segments", label: "Segment", permission: "contact:read" },
-  { href: "/templates", label: "Katalog template", permission: "template:read" },
-  { href: "/team", label: "Tim", permission: "admin:write" },
+  { href: "/", label: "Dashboard", permission: "analytics:read", icon: "▦" },
+  { href: "/inbox", label: "Percakapan", permission: "conversation:read", icon: "✉" },
+  { href: "/import", label: "Import kontak", permission: "contact:write", icon: "⇪" },
+  { href: "/participants", label: "Daftar peserta", permission: "contact:write", icon: "☰" },
+  { href: "/contacts", label: "Kontak", permission: "contact:read", icon: "☏" },
+  { href: "/campaigns", label: "Campaign", permission: "campaign:read", icon: "➤" },
+  { href: "/segments", label: "Segment", permission: "contact:read", icon: "◎" },
+  { href: "/templates", label: "Katalog template", permission: "template:read", icon: "❏" },
+  { href: "/team", label: "Tim", permission: "admin:write", icon: "♟" },
 ];
 
 /** Hides pages the user cannot use; the API enforces the permissions. */

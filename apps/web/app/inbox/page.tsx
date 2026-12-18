@@ -18,16 +18,17 @@ function ConversationItem({ conversation, memberId, isSelected, onSelect }: Conv
   const isUnread = conversation.unreadCount > 0;
   return (
     <li>
-      <button type="button" aria-current={isSelected} onClick={onSelect} style={{ width: "100%", textAlign: "left", padding: "8px 12px", border: 0, borderBottom: "1px solid #ddd", background: isSelected ? "#e8f0fe" : "transparent", font: "inherit", cursor: "pointer" }}>
-        <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: isUnread ? 700 : 400 }}>
-          <span>{conversationTitle(conversation)}</span>
-          {isUnread && <span aria-label={`${conversation.unreadCount} pesan belum dibaca`} style={{ background: "#188038", color: "#fff", borderRadius: 10, padding: "0 8px" }}>{conversation.unreadCount}</span>}
+      <button type="button" className={`conversation-item${isUnread ? " unread" : ""}`} aria-current={isSelected} onClick={onSelect}>
+        <span className="conversation-top">
+          <span className="conversation-name">{conversationTitle(conversation)}</span>
+          <small>{new Date(conversation.lastMessageAt).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}</small>
         </span>
-        <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#444" }}>{previewText(conversation)}</span>
-        <small style={{ color: "#666" }}>
-          {new Date(conversation.lastMessageAt).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })} · {ownerText(conversation.assignee, memberId)}
-          {conversation.status === "RESOLVED" ? " · Selesai" : ""}
-        </small>
+        <span className="conversation-preview">{previewText(conversation)}</span>
+        <span className="conversation-meta">
+          <span className={`chip ${conversation.assignee ? "blue" : "gold"}`}>{ownerText(conversation.assignee, memberId)}</span>
+          {conversation.status === "RESOLVED" && <span className="chip green">Selesai</span>}
+          {isUnread && <span className="unread-count" aria-label={`${conversation.unreadCount} pesan belum dibaca`}>{conversation.unreadCount}</span>}
+        </span>
       </button>
     </li>
   );
@@ -80,20 +81,25 @@ export default function InboxPage() {
 
   const pages = list ? Math.max(1, Math.ceil(list.total / list.limit)) : 1;
   return (
-    <main style={{ maxWidth: 1100, margin: "32px auto", padding: "0 16px", fontFamily: "system-ui" }}>
-      <h1>Percakapan</h1>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
-        <section aria-label="Daftar percakapan" style={{ flex: "1 1 280px", maxWidth: 360 }}>
-          <div role="group" aria-label="Tampilkan" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+    <main className="page page-wide">
+      <header className="page-header">
+        <div>
+          <h1>Percakapan</h1>
+          <p>Pesan dari peserta, dibalas bersama oleh tim.</p>
+        </div>
+      </header>
+      <div className="inbox">
+        <section aria-label="Daftar percakapan" className="card inbox-list">
+          <div role="group" aria-label="Tampilkan" className="view-tabs">
             {CONVERSATION_VIEWS.map(({ value, label }) => (
-              <button key={value} type="button" aria-pressed={query.view === value} onClick={() => setQuery({ ...query, view: value, page: 1 })} style={{ fontWeight: query.view === value ? 700 : 400 }}>{label}</button>
+              <button key={value} type="button" aria-pressed={query.view === value} onClick={() => setQuery({ ...query, view: value, page: 1 })}>{label}</button>
             ))}
           </div>
-          <label>Cari nama atau nomor<br /><input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} style={{ width: "100%" }} /></label>
+          <label>Cari nama atau nomor<input type="search" value={searchText} placeholder="Contoh: Agus atau 0811…" onChange={(event) => setSearchText(event.target.value)} /></label>
           {error && <p role="alert">{error}</p>}
-          {!list && !error && <p aria-busy="true">Memuat…</p>}
+          {!list && !error && <div role="status" aria-busy="true" aria-label="Memuat" style={{ display: "grid", gap: 8 }}>{[1, 2, 3, 4].map((key) => <div key={key} className="skeleton" style={{ height: 56 }} />)}</div>}
           {list?.conversations.length === 0 && <p>{query.search || query.view !== "all" ? "Tidak ada percakapan yang cocok." : "Belum ada percakapan. Percakapan muncul setelah peserta mengirim pesan."}</p>}
-          <ul style={{ listStyle: "none", margin: "8px 0", padding: 0 }}>
+          <ul className="conversation-list">
             {list?.conversations.map((conversation) => <ConversationItem key={conversation.id} conversation={conversation} memberId={memberId} isSelected={conversation.id === selectedId} onSelect={() => select(conversation.id)} />)}
           </ul>
           {pages > 1 && (
@@ -104,8 +110,8 @@ export default function InboxPage() {
             </p>
           )}
         </section>
-        <div style={{ flex: "2 1 420px", minWidth: 0 }}>
-          {selectedId ? <ConversationThread key={selectedId} conversationId={selectedId} canReply={canReply} memberId={memberId} assignees={assignees} onRead={() => void refresh()} /> : <p>Pilih percakapan untuk membacanya.</p>}
+        <div className="card inbox-thread">
+          {selectedId ? <ConversationThread key={selectedId} conversationId={selectedId} canReply={canReply} memberId={memberId} assignees={assignees} onRead={() => void refresh()} /> : <p className="empty">Pilih percakapan di sebelah kiri untuk membacanya.</p>}
         </div>
       </div>
     </main>

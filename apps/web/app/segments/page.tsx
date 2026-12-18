@@ -81,7 +81,7 @@ export default function SegmentsPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "48px auto", fontFamily: "system-ui", display: "grid", gridTemplateColumns: "240px 1fr", gap: 32 }}>
+    <main className="page page-split">
       <aside>
         <h2>Segment</h2>
         <button onClick={() => select(undefined)}>+ Segment baru</button>

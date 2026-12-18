@@ -15,6 +15,15 @@ export function stateLabel(state: string): string {
   return STATE_LABELS[state] ?? state;
 }
 
+const STATE_TONES: Readonly<Record<string, string>> = {
+  COMPLETED: "green", RUNNING: "blue", QUEUED: "blue", SCHEDULED: "gold", PAUSED: "gold", FAILED: "red", CANCELLED: "red",
+};
+
+/** The chip colour for a state; empty for a neutral chip. */
+export function stateTone(state: string): string {
+  return STATE_TONES[state] ?? "";
+}
+
 /** States that change without the user doing anything. */
 export function isInProgress(state: string): boolean {
   return state === "QUEUED" || state === "RUNNING";

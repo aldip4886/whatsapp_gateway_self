@@ -93,7 +93,7 @@ export default function ParticipantsPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "48px auto", fontFamily: "system-ui", display: "grid", gap: 24 }}>
+    <main className="page">
       <section style={{ display: "grid", gap: 16 }}>
         <h1>Daftar peserta</h1>
         <p>Unggah daftar peserta pelatihan (XLSX atau CSV, maksimal 10.000 baris). Judul kolom harus ada di baris pertama. Setiap kolom, misalnya nama pelatihan dan tanggal, bisa dipakai di isi pesan.</p>

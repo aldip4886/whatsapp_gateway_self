@@ -12,7 +12,7 @@ import {
   type CampaignReport,
   type CampaignView,
 } from "../../../lib/campaign-control-api.js";
-import { formatDateTime, isInProgress, stateLabel, timeZoneLabel } from "../../../lib/campaign-status.js";
+import { formatDateTime, isInProgress, stateLabel, stateTone, timeZoneLabel } from "../../../lib/campaign-status.js";
 import { CampaignActions, type CampaignCommand } from "./campaign-actions.js";
 import { DeliveryReport } from "./delivery-report.js";
 
@@ -108,7 +108,7 @@ export default function CampaignPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "48px auto", fontFamily: "system-ui", display: "grid", gap: 16 }}>
+    <main className="page">
       <p><a href="/campaigns">← Semua campaign</a></p>
       <div ref={message} tabIndex={-1} style={{ outline: "none" }}>
         {error && <p role="alert">{error}</p>}
@@ -117,8 +117,9 @@ export default function CampaignPage() {
       {!campaign ? !error && <p aria-busy="true">Memuat…</p> : (
         <>
           <h1>{campaign.name}</h1>
+          <section className="card" style={{ display: "grid", gap: 14 }}>
           <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 16px", margin: 0 }}>
-            <dt>Status</dt><dd style={{ margin: 0 }}><strong>{stateLabel(campaign.state)}</strong></dd>
+            <dt>Status</dt><dd style={{ margin: 0 }}><span className={`chip ${stateTone(campaign.state)}`}>{stateLabel(campaign.state)}</span></dd>
             <dt>Penerima</dt><dd style={{ margin: 0 }}>{campaign.recipientCount.toLocaleString("id-ID")}</dd>
             {campaign.scheduledAt && <><dt>{campaign.state === "SCHEDULED" ? "Jadwal" : "Waktu mulai"}</dt><dd style={{ margin: 0 }}>{formatDateTime(campaign.scheduledAt)} {timeZoneLabel()}</dd></>}
             <dt>Pesan</dt><dd style={{ margin: 0, whiteSpace: "pre-wrap" }}>{messageSummary(campaign)}</dd>
@@ -126,8 +127,9 @@ export default function CampaignPage() {
           {campaign.failureReason && <p role="alert">Campaign gagal dimulai: {campaign.failureReason} Buat draft baru untuk mencoba lagi.</p>}
           {campaign.needsApproval && <p>Campaign dengan lebih dari {campaign.approvalThreshold.toLocaleString("id-ID")} penerima perlu disetujui administrator sebelum dikirim atau dijadwalkan.</p>}
           <CampaignActions key={campaign.state} campaign={campaign} busy={busy} onCommand={(command) => void run(command)} />
+          </section>
           {reportError && <p role="alert">Laporan gagal dimuat: {reportError}</p>}
-          {report && <DeliveryReport report={report} campaignId={campaign.id} refreshes={refreshes} busy={busy} onRefresh={() => void run(null)} />}
+          {report && <section className="card"><DeliveryReport report={report} campaignId={campaign.id} refreshes={refreshes} busy={busy} onRefresh={() => void run(null)} /></section>}
         </>
       )}
     </main>

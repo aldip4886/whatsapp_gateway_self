@@ -89,7 +89,7 @@ export function ConversationThread({ conversationId, canReply, memberId, assigne
   const { conversation, replyWindow } = thread;
   return (
     <section aria-label={`Percakapan dengan ${conversationTitle(conversation)}`} style={{ display: "grid", gap: 12 }}>
-      <header>
+      <header className="thread-header">
         <h2 style={{ margin: 0 }}>{conversationTitle(conversation)}</h2>
         <small>{conversation.contact?.phoneE164 ?? "Nomor tidak dibagikan WhatsApp"}</small>
         <AssignmentBar conversation={conversation} memberId={memberId} assignees={assignees} canResolve={canReply} onChanged={applyChange} />
@@ -100,7 +100,7 @@ export function ConversationThread({ conversationId, canReply, memberId, assigne
         tabIndex={0}
         aria-label="Riwayat pesan"
         onScroll={(event) => { const { scrollHeight, scrollTop, clientHeight } = event.currentTarget; followsEnd.current = scrollHeight - scrollTop - clientHeight < NEAR_END_PX; }}
-        style={{ listStyle: "none", margin: 0, padding: 4, display: "grid", gap: 8, alignContent: "start", height: "50vh", overflowY: "auto" }}
+        className="thread"
       >
         {olderCursor && <li style={{ justifySelf: "center" }}><button type="button" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Memuat…" : "Muat pesan lebih lama"}</button></li>}
         {messages.map((message) => <MessageBubble key={message.id} message={message} />)}

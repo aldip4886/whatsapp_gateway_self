@@ -44,9 +44,9 @@ export function AssignmentBar({ conversation, memberId, assignees, canResolve, o
 
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-      <strong>{ownerText(assignee, memberId)}</strong>
-      {status === "RESOLVED" && <span style={{ background: "#e6f4ea", padding: "0 8px", borderRadius: 10 }}>Selesai</span>}
-      {assignees && !assignee && memberId && <button type="button" disabled={isBusy} onClick={() => void assign(memberId)}>Ambil</button>}
+      <span className={`chip ${assignee ? "blue" : "gold"}`}>{ownerText(assignee, memberId)}</span>
+      {status === "RESOLVED" && <span className="chip green">Selesai</span>}
+      {assignees && !assignee && memberId && <button type="button" className="primary" disabled={isBusy} onClick={() => void assign(memberId)}>Ambil</button>}
       {assignees && (
         <select aria-label="Tugaskan ke" value="" disabled={isBusy} onChange={(event) => { if (event.target.value) void assign(event.target.value); }}>
           <option value="">Tugaskan ke…</option>
@@ -55,7 +55,7 @@ export function AssignmentBar({ conversation, memberId, assignees, canResolve, o
       )}
       {assignees && assignee && <button type="button" disabled={isBusy} onClick={() => void assign(null)}>Lepas</button>}
       {canResolve && (status === "OPEN"
-        ? <button type="button" disabled={isBusy} onClick={() => void changeStatus("RESOLVED")}>Tandai selesai</button>
+        ? <button type="button" className="primary" disabled={isBusy} onClick={() => void changeStatus("RESOLVED")}>Tandai selesai</button>
         : <button type="button" disabled={isBusy} onClick={() => void changeStatus("OPEN")}>Buka lagi</button>)}
       {error && <p role="alert" style={{ flexBasis: "100%", margin: 0 }}>{error}</p>}
     </div>

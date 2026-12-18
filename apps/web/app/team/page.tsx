@@ -27,16 +27,16 @@ function MemberRow({ member, busy, onRole, onDeactivate, onInviteAgain }: Member
         <select aria-label={`Peran ${member.email}`} value={member.role} disabled={busy || !isActive} onChange={(event) => onRole(event.target.value)}><RoleOptions /></select>
       </td>
       <td style={cell}>
-        {statusLabel(member.status)}
+        <span className={`chip ${member.status === "ACTIVE" ? "green" : member.status === "INVITED" ? "gold" : ""}`}>{statusLabel(member.status)}</span>
         {member.lastSignInAt && <><br /><small>Terakhir masuk {new Date(member.lastSignInAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</small></>}
       </td>
       <td style={cell}>
         {!isActive && <button type="button" disabled={busy} onClick={onInviteAgain}>Undang lagi</button>}
-        {isActive && !isConfirming && <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Nonaktifkan</button>}
+        {isActive && !isConfirming && <button type="button" className="danger" disabled={busy} onClick={() => setConfirming(true)}>Nonaktifkan</button>}
         {isActive && isConfirming && (
           <span role="group" aria-label={`Konfirmasi nonaktifkan ${member.email}`}>
             Anggota ini langsung keluar dari semua perangkat.{" "}
-            <button type="button" disabled={busy} onClick={() => { setConfirming(false); onDeactivate(); }}>Ya, nonaktifkan</button>{" "}
+            <button type="button" className="danger" disabled={busy} onClick={() => { setConfirming(false); onDeactivate(); }}>Ya, nonaktifkan</button>{" "}
             <button type="button" onClick={() => setConfirming(false)}>Batal</button>
           </span>
         )}
@@ -77,7 +77,7 @@ export default function TeamPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "32px auto", fontFamily: "system-ui" }}>
+    <main className="page">
       <h1>Tim</h1>
       <form onSubmit={(event) => void invite(event)} style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "end" }}>
         <label>Alamat email akun Google<br /><input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} style={{ minWidth: 260 }} /></label>

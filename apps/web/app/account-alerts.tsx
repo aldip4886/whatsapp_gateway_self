@@ -3,11 +3,6 @@
 import { useEffect, useState } from "react";
 import { accountAlerts, listAccountEvents, type AccountAlert } from "../lib/account-events-api";
 
-const COLORS: Record<AccountAlert["severity"], { background: string; border: string }> = {
-  critical: { background: "#fdecea", border: "#b3261e" },
-  warning: { background: "#fff4e5", border: "#b26a00" },
-};
-
 /** Meta account restrictions and quality drops from the last 30 days; hidden when there are none or the user cannot see them. */
 export function AccountAlerts() {
   const [alerts, setAlerts] = useState<readonly AccountAlert[]>([]);
@@ -27,13 +22,13 @@ export function AccountAlerts() {
   }, []);
 
   if (loadError) {
-    return <p role="status" style={{ maxWidth: 960, margin: "16px auto 0", fontFamily: "system-ui", color: "#5f6368" }}>Status akun WhatsApp tidak dapat diperiksa: {loadError}</p>;
+    return <p role="status" className="banner">Status akun WhatsApp tidak dapat diperiksa: {loadError}</p>;
   }
   if (alerts.length === 0) return null;
   return (
-    <section role="alert" aria-label="Status akun WhatsApp" style={{ maxWidth: 960, margin: "16px auto 0", fontFamily: "system-ui", display: "grid", gap: 8 }}>
+    <section role="alert" aria-label="Status akun WhatsApp" style={{ display: "grid", gap: 8 }}>
       {alerts.map((alert) => (
-        <p key={alert.id} style={{ margin: 0, padding: "8px 12px", background: COLORS[alert.severity].background, borderLeft: `4px solid ${COLORS[alert.severity].border}` }}>
+        <p key={alert.id} className={`banner ${alert.severity === "critical" ? "critical" : ""}`} style={{ color: "var(--ink)" }}>
           <strong>{alert.message}</strong>{" "}
           <time dateTime={alert.occurredAt}>{new Date(alert.occurredAt).toLocaleString("id-ID")}</time>
         </p>

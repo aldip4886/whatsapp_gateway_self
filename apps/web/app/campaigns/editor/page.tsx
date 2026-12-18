@@ -95,7 +95,7 @@ export default function CampaignsPage() {
   }
 
   return (
-    <main style={{ maxWidth: 960, margin: "48px auto", fontFamily: "system-ui", display: "grid", gridTemplateColumns: "240px 1fr", gap: 32 }}>
+    <main className="page page-split">
       <aside>
         <p><a href="/campaigns">← Semua campaign</a></p>
         <h2>Draft campaign</h2>
