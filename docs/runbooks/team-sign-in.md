@@ -59,7 +59,7 @@ Perintah yang sama memulihkan akses jika tidak ada administrator yang bisa masuk
 | Administrator | Semua fitur, termasuk tim dan persetujuan campaign besar |
 | Pengelola campaign | Kontak, campaign, template, laporan |
 | Analis | Melihat campaign, kontak, template, laporan |
-| Agen percakapan | Hanya percakapan (halamannya dibuat di #18) |
+| Agen percakapan | Hanya membaca dan membalas percakapan |
 
 ## Yang perlu diketahui
 

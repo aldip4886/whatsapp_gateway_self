@@ -100,6 +100,12 @@ need operator review if no status webhook arrives.
 - For manual recovery, replay only persisted events that have not completed processing.
 - Check structured `webhook_event_ignored` records for valid deliveries that contain no recognized status updates; malformed status records are safely ignored and logged without retrying indefinitely.
 
+## Replies from the inbox
+
+- `ConversationReply.status` `QUEUED` waits for the worker, `SENDING` was handed to Meta, and `UNKNOWN` may have reached the customer. Never requeue `SENDING` or `UNKNOWN` by hand; a delivery webhook settles them.
+- `failureCode` is a gateway reason such as `WINDOW_CLOSED` or Meta's numeric error code. The inbox explains the common ones.
+- `conversation_replies_recovered` in the worker log means jobs were lost or a worker stopped while sending. If it repeats, check Redis and the worker's memory.
+
 ## Conversations and retention
 
 - `webhook_message_unmatched` means a customer message was not stored: `unknown_sender` is a phone number the gateway does not have, `unidentified` a message without a number, user ID or reply context.
